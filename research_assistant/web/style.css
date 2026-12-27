@@ -237,3 +237,4 @@ dialog .close{padding:5px}
  .thread-row .plain{min-width:30px}
  .thread-open{padding:9px}
 }
+.model-separator{margin:18px 0}#download-list{gap:8px;margin-bottom:18px}#bench-list{margin-top:9px;display:grid;gap:7px}

@@ -113,6 +113,7 @@ function modelTitle(name){
 }
 function chooseModel(inv){
  S.models=inv.models;
+ S.auto=read('autoModel',true);
  const desired=read('localModel',inv.default);
  S.model=inv.models.some(m=>m.name===desired)?desired:inv.default;
  S.state=inv.state;
@@ -127,13 +128,18 @@ async function modelDialog(){
   return;
  }
  modal('로컬 모델 설정',`<form id="choose-model" class="stack">
- <label>이 PC의 Ollama 모델<select id="model-choice">${options(Object.fromEntries(S.models.map(m=>[m.name,modelTitle(m.name)])),S.model)}</select></label>
+ <label class="check"><input id="auto-model" type="checkbox" ${S.auto?'checked':''}>작업에 맞춰 설치된 로컬 모델 자동 선택</label>
+ <p class="hint">일반 대화는 Qwen 4B, 코드는 Qwen 9B, 연구·분석은 Gemma 12B를 우선합니다. 설치 전에는 사용 가능한 모델로 처리합니다.</p>
+ <label>기본 모델 · 자동 선택을 끄면 고정<select id="model-choice">${options(Object.fromEntries(S.models.map(m=>[m.name,modelTitle(m.name)])),S.model)}</select></label>
  <div id="capabilities" class="panel-note"></div>
  <div class="two"><label>온도 · 0~1.5<input id="temperature" type="number" min="0" max="1.5" step=".05" required></label>
  <label>최대 출력 토큰<input id="prediction" type="number" step="1" min="128" max="8192" required></label></div>
  <label class="check"><input id="thinking" type="checkbox">답변 전 추론 사용</label>
  <p class="hint">낮은 온도는 답변의 변동을 줄입니다. 추론을 켜면 응답 시간이 길어질 수 있으며 최종 답변만 표시됩니다. 모델 선택은 대화와 코드 작업에, 세부 설정은 대화에 적용됩니다.</p>
- ${button('적용','apply-model','check')}</form>`);
+ ${button('적용','apply-model','check')}</form>
+ <hr class="model-separator"><div id="download-list" class="stack"></div>
+ <div class="split wrap"><h3>로컬 성능 검사</h3><button id="run-bench" class="outline small">선택 모델 검사</button></div>
+ <div id="bench-list" class="hint"></div>`);
  const dropdown=$('#model-choice');
  function fields(){
   const info=S.models.find(m=>m.name===dropdown.value);
@@ -145,12 +151,29 @@ async function modelDialog(){
    문맥 ${info.context.toLocaleString()} 토큰 · ${['텍스트',info.vision?'이미지':'',info.tools?'도구 호출':'',info.thinking?'추론':''].filter(Boolean).join(' · ')}`;
  }
  dropdown.onchange=fields;fields();
+ const root=$('#download-list');
+ async function refreshStats(){
+  const stats=await api('downloads');
+  if(!root.isConnected)return;
+  const labels={ready:'설치됨',pulling:'다운로드 중',failed:'실패',waiting:'대기',space:'용량 부족',missing:'미설치',paused:'중단됨'};
+  root.innerHTML='<h3>모델 다운로드 · 남은 디스크 '+(stats.free/1e9).toFixed(1)+' GB</h3>'+stats.models.map(m=>
+   `<div><div class="split"><b>${esc(m.name)}</b><span class="meta">${esc(labels[m.state]||m.state)} · ${(m.done/1e9).toFixed(2)} / ${(m.bytes/1e9).toFixed(1)} GB</span></div><progress style="width:100%;height:7px;accent-color:#08796e" max="${m.bytes}" value="${m.done}"></progress></div>`).join('');
+  const judge=v=>v==null?'미지원':v?'통과':'실패';
+  $('#bench-list').innerHTML=stats.bench.map(m=>`<div class="panel-note"><b>${esc(m.model)}</b> · ${esc(m.tokens_per_second||'—')} 토큰/초 · GPU ${esc(m.gpu_pct??'—')}%<br>한국어 ${judge(m.korean)} · 도구 ${judge(m.tools)} · 코딩 ${judge(m.coding)}</div>`).join('')||'아직 측정 결과가 없습니다.';
+ }
+ refreshStats();
+ const poll=setInterval(()=>{if(!root.isConnected||!$('#dialog').open)clearInterval(poll);else refreshStats()},5000);
+ $('#run-bench').onclick=e=>busy(e.currentTarget,'검사 중…',async()=>{
+  try{await api('benchmark',{model:dropdown.value});await refreshStats()}
+  catch(err){if(root.isConnected)$('#bench-list').textContent=err.message}
+ });
+
  $('#choose-model').onsubmit=e=>{
   e.preventDefault();const model=dropdown.value;
-  save('localModel',model);
+  save('autoModel',$('#auto-model').checked);save('localModel',model);
   save('settings.'+model,{temperature:+$('#temperature').value,num_predict:+$('#prediction').value,think:$('#thinking').checked});
   chooseModel(inv);$('#dialog').close();statusBox();
-  if($('#chat-model'))$('#chat-model').textContent=modelTitle(S.model);
+  if($('#chat-model'))$('#chat-model').textContent=S.auto?'자동 선택':modelTitle(S.model);
   notice('다음 요청부터 선택한 로컬 모델을 사용합니다.');
  };
 }

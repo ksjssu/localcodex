@@ -97,7 +97,7 @@ function nav(){
 }
 const stateText=()=>({ready:'로컬 모델 준비됨',missing:'모델 준비 중',offline:'Ollama 연결 대기'})[S.state];
 function statusBox(){
- $('#model-info').innerHTML=`<span class="row">${icon('chip')} <span class="ellipsis">${esc(modelTitle(S.model))}</span> <span class="spacer"></span><span class="dot ${S.state}"></span></span><small>${stateText()}</small>`;
+ $('#model-info').innerHTML=`<span class="row">${icon('chip')} <span class="ellipsis">${esc(S.auto?'자동 선택':modelTitle(S.model))}</span> <span class="spacer"></span><span class="dot ${S.state}"></span></span><small>${stateText()}</small>`;
 }
 async function health(){
  try{chooseModel(await api('models'));phoneStatus(await api('phone'))}catch{S.state='offline'}
@@ -301,6 +301,7 @@ function lab(){
  <form id="simulate" class="stack">
  <div class="three"><label>노드 수<input name="nodes" type="text" value="${esc(String(r.config?.nodes||30))}" required maxlength="16" placeholder="30,50,70"></label>${number('seeds','시드 수',1,5,r.config?.seeds||3)}${number('copies','사본 수',2,20,r.config?.copies||6)}</div>
  <div class="meta">노드 10~100개 · 시드 1~5개 · 사본 2~20개<br>노드 수에 30,50,70처럼 최대 세 조건을 적으면 한 번에 비교합니다.</div>
+ <label class="check"><input type="checkbox" name="auto" id="auto-report">실험 후 보고서 5종 자동 생성·검증</label>
  ${button('시뮬레이션 실행','run','play')}</form><hr>
  ${button('CSV 결과 가져오기','import','folder','outline')}
  </section></div>
@@ -315,7 +316,12 @@ function lab(){
   const counts=String(form.get('nodes')).split(',').map(n=>Number(n.trim()));
   if(counts.length>3||new Set(counts).size!==counts.length||counts.some(n=>!Number.isInteger(n)||n<10||n>100))return notice('10~100 사이의 서로 다른 정수를 최대 3개 입력하세요.');
   const data={nodes:counts.length===1?counts[0]:counts,seeds:Number(form.get('seeds')),copies:Number(form.get('copies'))};
-  busy($('#run'),'시드별로 시뮬레이션 실행 중…',async()=>useResult(await api('simulate',data)));
+  const auto=form.has('auto');
+  busy($('#run'),auto?'실험과 보고서 검증 중…':'시드별로 시뮬레이션 실행 중…',async()=>{
+   const result=await api(auto?'auto-report':'simulate',data);
+   await useResult(result);
+   if(auto)notice('보고서 생성·검증 완료 · '+result.id+'/exports');
+  });
  };
  $('#interpret').onclick=()=>promptAction('report');
  $('#import').onclick=()=>{
@@ -449,7 +455,7 @@ function code(){
  for(const [id,mode] of [['test','verify'],['sample','example'],['repair','ai']]){
   $('#'+id).onclick=e=>busy(e.currentTarget,'검증 중…',async()=>{
    const selected=S.case,project=S.project;
-   const r=await api('code',{model:S.model,case:selected,mode:mode==='ai'?$('#mode').value:mode,source:$('#source').value,goal:$('#instruction').value,attempts:+$('#attempts').value});
+   const r=await api('code',{model:S.auto?'auto':S.model,case:selected,mode:mode==='ai'?$('#mode').value:mode,source:$('#source').value,goal:$('#instruction').value,attempts:+$('#attempts').value});
    if(S.case===selected&&S.project===project){S.codeResult=r;output();S.notes=(await api('memory')).items;}
    notice('코드 검증 · '+(statuses[r.status]||r.status));
   });
@@ -471,7 +477,7 @@ function loop(){
  '<p class="hint">개선용 과제의 실패 기록에서 새 지침을 도출하고, 별도의 평가용 과제에만 적용합니다. 한 번의 비교로 일반화 성능을 판단할 수 없습니다.</p>'}</section></div>`;
  $('#learn').onchange=e=>$('#holdout').value=caseOpts[e.target.value==='route'?'spray':'route'];
  $('#compare-harness').onclick=e=>busy(e.currentTarget,'기존 지침과 개선안 비교 중…',async()=>{
-  const p=S.project, r=await api('experiment',{model:S.model,case:$('#learn').value,attempts:+$('#tries').value});
+  const p=S.project, r=await api('experiment',{model:S.auto?'auto':S.model,case:$('#learn').value,attempts:+$('#tries').value});
   if(S.project===p){S.expResult=r;S.notes=(await api('memory')).items;render()}
  });
 }
@@ -532,7 +538,7 @@ function chat(){
  const toggles={report:`실험 결과 · ${S.report.data.comparisons[0]?.scenario||'선택됨'}`,brief:`브리핑 · ${S.brief.date}`,recall:'프로젝트 기억',papers:'등록 문헌 검색'};
  $('#content').innerHTML=`<div class="chat-shell">
  ${panelHead('AI 연구 대화','',`<div class="actions">${button('대화 기록','chat-list','clock','outline small')}${button('저장','export-thread','save','outline small')}</div>`)}
- <div class="chat-toolbar split wrap"><strong id="thread-title" class="ellipsis"></strong><button class="link" id="chat-model">${esc(modelTitle(S.model))}</button></div>
+ <div class="chat-toolbar split wrap"><strong id="thread-title" class="ellipsis"></strong><button class="link" id="chat-model">${esc(S.auto?'자동 선택':modelTitle(S.model))}</button></div>
  <div id="messages" class="chat-messages"></div>
  <div class="bottom">
  <div class="split wrap"><button class="outline small" id="photo-title" hidden></button><span id="stat" class="meta"></span></div>
@@ -572,7 +578,7 @@ async function sendChat(text){
  try{
   const photo=S.photo;
   const image=photo?await bytesFor(photo):undefined;
-  const response=await request('chat',{messages,image,model:S.model,settings:S.settings,report:S.ctx.report?S.report.id:'',brief:S.ctx.brief?S.brief.date:'',recall:S.ctx.recall,papers:S.ctx.papers},S.ctrl.signal);
+  const response=await request('chat',{messages,image,model:S.auto?'auto':S.model,settings:S.settings,report:S.ctx.report?S.report.id:'',brief:S.ctx.brief?S.brief.date:'',recall:S.ctx.recall,papers:S.ctx.papers},S.ctrl.signal);
   if(!response.ok)throw Error((await response.json()).error);
   const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer='',done=false;

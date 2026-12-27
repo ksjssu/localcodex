@@ -207,3 +207,23 @@ python -B scripts/verify_local.py --news --live
 </details>
 
 [한국어 사용 안내](Signal%20Lab%20사용법.md) · [로컬 Codex 명령](research_assistant/CODEX_LOCAL.md) · [전체 실험 조건](research_assistant/examples/one/README.md)
+
+## 로컬 자동화와 모델 확장
+
+대시보드 왼쪽 아래 **모델 설정**을 엽니다. 자동 선택은 설치된 모델 중 일반 대화에 Qwen3.5 4B, 코드에 Qwen3.5 9B, 연구·분석에 Gemma 4 12B를 우선합니다. 키워드와 지원 기능으로 고르므로 잘못 분류되면 자동 선택을 끄고 직접 지정하세요. Bonsai 2 9B도 목록에서 선택할 수 있습니다. 터미널의 `/model`은 재시작 시 갱신됩니다.
+
+추가 모델은 기본 설치와 별개입니다. 설치 폴더의 WSL에서 다음 명령을 실행하면 약 17.8GB 분량을 차례로 받고, 완료된 모델별로 한국어·도구·Python 수정 검사를 실행합니다. 디스크 여유를 위해 모델 용량 외에 최소 6GB를 남깁니다. 단일 모델만 받으려면 명령 끝에 `--only qwen3.5:9b`를 붙입니다.
+
+```bash
+~/.local/share/signal-lab/venv/bin/python -B research_assistant/model_queue.py --install
+```
+
+- 다운로드 상태와 검사 결과는 모델 설정에서 보거나 위 명령에서 `--install`을 빼고 확인합니다. 실패하면 같은 설치 명령을 다시 실행하세요. [Ollama 다운로드 API](https://docs.ollama.com/api/pull)를 사용합니다.
+- **선택 모델 검사**는 짧은 과제 세 개와 생성 속도, GPU 적재 비율을 측정합니다. 실제 연구 코드 정확도나 GPU 사용률과는 다릅니다. 상태 파일은 `~/.local/state/signal-lab/models/`에 있습니다.
+- **라우팅 실험 → 실험 후 보고서 5종 자동 생성·검증**을 선택하고 실행하세요. 결과는 `~/.local/state/research-assistant/실험ID/exports/`에 저장합니다. 같은 작업을 아래 명령으로 반복할 수 있습니다.
+
+```bash
+~/.local/share/signal-lab/venv/bin/python -B research_assistant/auto_report.py --nodes 10,12 --seeds 2 --copies 4 --project DTN
+```
+
+[Open WebUI의 자동화](https://docs.openwebui.com/features/automations/)와 [NVIDIA의 모델 라우팅 사례](https://github.com/NVIDIA-AI-Blueprints/llm-router)를 참고했습니다. 별도 자동화 서버 없이 기존 브리핑 예약, 로컬 모델 선택, 실험·검증·파일 생성을 사용합니다.

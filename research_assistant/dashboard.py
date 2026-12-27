@@ -12,6 +12,8 @@ from tempfile import TemporaryDirectory
 
 import actions
 import assistant
+import auto_report
+import auto_rules
 import conversations
 import cover
 import hangul
@@ -20,7 +22,9 @@ import live_news
 import memory
 import metrics
 import mobile
+import model_bench
 import model_options
+import model_queue
 import ns3_runner
 import papers
 import phone_transport
@@ -138,6 +142,18 @@ def dispatch(action, data):
         return model_status()
     if action == "models":
         return model_options.inventory()
+    if action == "downloads":
+        return model_queue.status()
+    if action == "benchmark":
+        selected = model_options.resolve(data.get("model"))
+        return model_bench.run(selected["name"])
+    if action == "auto-report":
+        project = labdata.project_name(data)
+        nodes = data["nodes"]
+        result = auto_report.run(project=project, nodes=nodes if isinstance(nodes, list) else [nodes],
+                                 seeds=data["seeds"], copies=data["copies"])
+        memory.remember(labdata.ROOT, project, result["summary"], kind="evaluation")
+        return labdata.results(project, result["id"])
     if action == "threads":
         return thread_action(data)
     if action == "phone":
@@ -175,6 +191,9 @@ def dispatch(action, data):
         opts = data.copy()
         model = opts.pop("model", None)
         if action == "experiment" or opts.get("mode") in ("multi", "repair"):
+            if model == "auto":
+                choices = [m for m in model_options.inventory()["models"] if m["tools"]]
+                model = auto_rules.choose("코드", choices)["name"]
             model = model_options.resolve(model, tools=True)["name"]
         return actions.code(opts, model or MODEL) if action == "code" else actions.experiment(opts, model)
     raise ValueError("지원하지 않는 작업입니다.")
@@ -257,7 +276,7 @@ class Dashboard(BaseHTTPRequestHandler):
                 or not secrets.compare_digest(self.headers.get("X-Signal-Key", "").encode(), KEY.encode())):
             return self.respond({"error": "페이지를 새로 고쳐 주세요."}, 403)
         action = self.path[5:]
-        locked = action in {"simulate", "code", "experiment", "refresh", "chat", "ns3"}
+        locked = action in {"auto-report", "benchmark", "simulate", "code", "experiment", "refresh", "chat", "ns3"}
         if locked and not LOCK.acquire(blocking=False):
             return self.respond({"error": "다른 작업이 진행 중입니다. 완료 후 다시 실행하세요."}, 409)
         try:
@@ -314,7 +333,13 @@ class Dashboard(BaseHTTPRequestHandler):
         if re.search(r"\.(?:pptx|hwp)\b", text, re.IGNORECASE) and re.search("이름|성명|발표자", text):
             return self.direct({"text": "문서 도구에서 파일을 선택하고 이름을 입력하면 편집한 사본을 내려받습니다. "
                                  "브라우저에서는 입력한 PC 경로를 직접 열 수 없습니다.", "edit": True})
-        selected = model_options.resolve(body.get("model"))
+        requested = body.get("model")
+        if requested == "auto":
+            prefs = body.get("settings") or {}
+            hint = "연구 " if body.get("report") or body.get("papers") else ""
+            requested = auto_rules.choose(hint + text, model_options.inventory()["models"],
+                                          image=bool(body.get("image")), thinking=prefs.get("think") is True)["name"]
+        selected = model_options.resolve(requested)
         settings = model_options.chat_options(selected, body.get("settings", {}))
         if "image" in body:
             context[-1]["images"] = [vision_input.prepare(body["image"], selected)]
