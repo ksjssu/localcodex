@@ -1,0 +1,12 @@
+scenario,protocol,seed,delivery_prob,latency_avg,overhead_ratio
+Synthetic-50,Epidemic,1,0.60,55,12
+Synthetic-50,Proposed,1,0.70,65,8
+Synthetic-50,Epidemic,2,0.80,45,10
+Synthetic-50,Proposed,2,0.80,55,7
+Synthetic-50,Epidemic,3,0.70,50,11
+Synthetic-50,Proposed,3,0.90,60,9
+Synthetic-100,Epidemic,1,0.50,80,18
+Synthetic-100,Proposed,1,0.60,75,15
+Synthetic-100,Epidemic,2,0,,
+Synthetic-100,Proposed,2,0.20,180,20
+Synthetic-100,Epidemic,3,0.40,130,22

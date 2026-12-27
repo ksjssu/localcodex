@@ -1,0 +1,7 @@
+scenario,protocol,seed,report
+RWP-30,EpidemicRouter,1,reports/EpidemicRouter_s1_MessageStatsReport.txt
+RWP-30,SprayAndWaitRouter,1,reports/SprayAndWaitRouter_s1_MessageStatsReport.txt
+RWP-30,EpidemicRouter,2,reports/EpidemicRouter_s2_MessageStatsReport.txt
+RWP-30,SprayAndWaitRouter,2,reports/SprayAndWaitRouter_s2_MessageStatsReport.txt
+RWP-30,EpidemicRouter,3,reports/EpidemicRouter_s3_MessageStatsReport.txt
+RWP-30,SprayAndWaitRouter,3,reports/SprayAndWaitRouter_s3_MessageStatsReport.txt

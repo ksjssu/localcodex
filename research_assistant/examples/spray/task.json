@@ -1,0 +1,9 @@
+{
+  "goal": "The ONE의 Binary Spray and Wait를 본뜬 독립 예제다. 중계 전송 성공 시 송신자가 사본 수의 절반을 올림하여 보유하고 수신자가 절반을 내림하여 받도록 수정하라. 사본이 하나이거나 전송이 취소되면 중계하지 않고 송신자가 모든 사본을 보유한다. 반환 순서는 송신자, 수신자이며 합계는 항상 원래 사본 수와 같다.",
+  "target": "Spray.java",
+  "inputs": ["Check.java"],
+  "checks": [
+    ["javac", "-d", "build", "Spray.java", "Check.java"],
+    ["java", "-cp", "build", "Check"]
+  ]
+}

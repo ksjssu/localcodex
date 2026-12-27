@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Run Codex CLI against an existing local Ollama model. Never start or pull a model here.
+set -euo pipefail
+umask 077
+
+usage() {
+    cat <<'EOF'
+codex-local [exec] [--read-only] [--model NAME:TAG] [--] [PROMPT]
+  대화 모드가 기본입니다. exec는 한 번 실행합니다.
+  기본 모델 qwen3.5:4b · 현재 폴더에서 작업 · 127.0.0.1:11434
+EOF
+}
+
+mode=()
+if [[ ${1-} == exec ]]; then
+    mode=(exec --ephemeral --ignore-user-config --skip-git-repo-check --no-subagents)
+    shift
+fi
+model=qwen3.5:4b
+sandbox=workspace-write
+while (($#)); do
+    case $1 in
+        -h|--help) usage; exit 0 ;;
+        --read-only) sandbox=read-only; shift ;;
+        -m|--model) (($# >= 2)) || { usage >&2; exit 2; }; model=$2; shift 2 ;;
+        --) shift; break ;;
+        -) break ;;
+        -*) usage >&2; exit 2 ;;
+        *) break ;;
+    esac
+done
+if (($# > 1)); then usage >&2; exit 2; fi
+
+if ! codex_bin=$(type -P codex); then
+    # wsl.exe --exec can skip the shell startup that normally activates NVM.
+    codex_bin=$(printf '%s\n' "$HOME"/.nvm/versions/node/*/bin/codex | sort -V | tail -1)
+    [[ -x $codex_bin ]] || { echo 'WSL에서 codex 실행 파일을 찾을 수 없습니다.' >&2; exit 1; }
+fi
+/usr/bin/python3 -I - "$model" <<'PY'
+import json, sys
+from http.client import HTTPConnection, HTTPException
+
+model = sys.argv[1]
+if not model or "cloud" in model.lower():
+    sys.exit("로컬에 설치된 모델 이름과 태그를 지정하세요.")
+conn = HTTPConnection("127.0.0.1", 11434, timeout=5)
+try:
+    conn.request("GET", "/api/tags")
+    response = conn.getresponse()
+    if response.status != 200:
+        sys.exit(f"Ollama 모델 목록 조회 실패 (HTTP {response.status})")
+    models = json.loads(response.read(2_000_000))["models"]
+    if not any(m.get("name") == model and not m.get("remote_host") and not m.get("remote_model")
+               for m in models if isinstance(m, dict)):
+        sys.exit(f"로컬 모델이 설치되어 있지 않습니다 · {model}")
+except (OSError, HTTPException, ValueError, KeyError, TypeError):
+    sys.exit("로컬 Ollama에 연결할 수 없습니다. WSL에서 127.0.0.1:11434를 확인하세요.")
+finally:
+    conn.close()
+PY
+
+home="$HOME/.local/state/research-assistant/codex-local"
+mkdir -p "$home/.codex"
+exec /usr/bin/env -i HOME="$home" CODEX_HOME="$home/.codex" \
+    PATH="${codex_bin%/*}:/usr/local/bin:/usr/bin:/bin" \
+    LANG="${LANG:-C.UTF-8}" TERM="${TERM:-xterm-256color}" COLORTERM="${COLORTERM-}" \
+    "$codex_bin" --no-daemon "${mode[@]}" -m "$model" -s "$sandbox" \
+    -c 'model_provider="local_ollama"' \
+    -c 'model_providers.local_ollama={name="Local Ollama",base_url="http://127.0.0.1:11434/v1",wire_api="responses",requires_openai_auth=false}' \
+    -c model_context_window=65536 -c 'web_search="disabled"' \
+    -c 'cli_auth_credentials_store="file"' -c check_for_update_on_startup=false \
+    -c analytics.enabled=false -c feedback.enabled=false -c sandbox_workspace_write.network_access=false \
+    --disable apps --disable plugins --disable remote_plugin --disable hooks --disable goals \
+    --disable api_key_model_discovery --disable daemon_updates --disable in_app_updates \
+    -- "$@"

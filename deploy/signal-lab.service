@@ -1,0 +1,14 @@
+[Unit]
+Description=Signal Lab local research dashboard
+Wants=research-ollama.service
+After=research-ollama.service
+[Service]
+WorkingDirectory=%h/signal-lab/research_assistant
+ExecStart=%h/signal-lab/.venv/bin/python3 -B dashboard.py
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=LANG=C.UTF-8
+UMask=0077
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=default.target
