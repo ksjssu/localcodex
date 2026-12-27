@@ -4,9 +4,11 @@ import json
 import unittest
 from http.client import HTTPConnection
 from http.server import HTTPServer
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from zipfile import ZipFile
 
 import dashboard
 import labdata
@@ -50,7 +52,7 @@ class DashboardTest(unittest.TestCase):
             conn.close()
 
     def test_origin_token_and_model(self):
-        with patch.object(dashboard.assistant, "ollama", return_value={"models": [
+        with patch.object(dashboard.model_options.local_catalog, "request", return_value={"models": [
                 {"name": dashboard.MODEL, "remote_model": "cloud"}]}) as ollama:
             for key, value in (("Host", "example.org"), ("Origin", "https://example.org"),
                                ("Sec-Fetch-Site", "cross-site")):
@@ -132,11 +134,56 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(self.request("brief", {"date": "2026-12-26"})["sections"][0]["title"], "이전")
         self.request("brief", {"date": "../other"}, 400)
 
+    def test_threads_history_and_edit_conflicts(self):
+        messages = [{"role": "user", "content": "실험 조합"}]
+        data = self.request("threads", {"operation": "save", "messages": messages})
+        key = {"id": data["id"], "version": data["version"]}
+        self.assertEqual(self.request("threads", {"search": "조합"})["items"][0]["title"], "실험 조합")
+        self.request("threads", {**key, "operation": "load", "project": "other"}, 400)
+        changed = self.request("threads", {**key, "operation": "rename", "title": "조건별 DTN"})
+        self.request("threads", {**key, "operation": "save", "messages": messages}, 409)
+        pinned = self.request("threads", {"id": data["id"], "version": changed["version"],
+                                           "operation": "pin", "pinned": True})
+        self.assertTrue(pinned["pinned"])
+        self.request("threads", {"id": data["id"], "version": pinned["version"], "operation": "delete"})
+        self.assertFalse(self.request("threads", {})["items"])
+
+    def test_archive_reproduces_measurements_without_unrelated_files(self):
+        raw = self.request("export", {"id": "one", "format": "zip"})
+        self.assertEqual(self.headers.get_content_type(), "application/zip")
+        with ZipFile(BytesIO(raw)) as z:
+            self.assertEqual(len(z.namelist()), 10)
+            self.assertIsNone(z.testzip())
+            self.assertEqual(json.loads(z.read("settings.json")), {"nodes": 30, "seeds": 3, "copies": 6})
+            self.assertNotIn("README.md", z.namelist())
+            self.assertIn("EpidemicRouter", z.read("analysis.md").decode())
+
+    def test_image_options_reach_ollama_without_leaking_to_history(self):
+        query = {"messages": [{"role": "user", "content": "Describe this image"}],
+                 "model": "local-test", "image": "imagebytes",
+                 "settings": {"think": True, "temperature": 0.1, "num_predict": 512}}
+        info = {"name": "local-test", "vision": True, "thinking": True}
+        with patch.object(dashboard.model_options, "resolve", return_value=info), \
+                patch.object(dashboard.vision_input, "prepare", return_value="scrubbed"), \
+                patch.object(dashboard, "HTTPConnection") as mock:
+            stream = mock.return_value.getresponse.return_value
+            stream.status = 200
+            stream.__iter__.return_value = [b'{"message":{"content":"red"},"eval_count":8,"eval_duration":500000000,"done":true}']
+            raw = self.request("chat", query)
+            payload = json.loads(mock.return_value.request.call_args.args[2])
+            self.assertTrue(payload["think"])
+            self.assertEqual(payload["options"]["num_predict"], 512)
+            self.assertEqual(payload["messages"][-1]["images"], ["scrubbed"])
+            self.assertEqual(json.loads(raw)["speed"], 16.0)
+            self.assertNotIn(b"scrubbed", raw)
+        with patch.object(dashboard.model_options, "resolve", return_value=info):
+            self.request("chat", {**query, "settings": {"temperature": 8}}, 400)
+
     def test_chat_stream_and_job_lock(self):
         question = {"messages": [{"role": "user", "content": "실험"}]}
         with dashboard.LOCK:
             self.request("chat", question, 409)
-        with patch.object(dashboard, "model_status", return_value={"state": "ready"}), \
+        with patch.object(dashboard.model_options, "resolve", return_value={"name": "local-test"}), \
                 patch.object(dashboard, "HTTPConnection") as client:
             stream = client.return_value.getresponse.return_value
             stream.status = 200
@@ -144,7 +191,7 @@ class DashboardTest(unittest.TestCase):
             raw = self.request("chat", question)
             self.assertEqual(self.headers.get_content_type(), "application/x-ndjson")
             self.assertEqual([json.loads(line) for line in raw.splitlines()],
-                             [{"text": "ok", "done": False}, {"text": "", "done": True}])
+                             [{"text": "ok", "done": False}, {"text": "", "done": True, "model": "local-test"}])
             client.return_value.close.assert_called_once()
         self.assertFalse(dashboard.LOCK.locked())
 

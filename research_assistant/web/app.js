@@ -4,6 +4,9 @@ const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={
+ phone:'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M10 5h4m-3 14h2',
+ photo:'M4 3h16q2 0 2 2v14q0 2-2 2H4q-2 0-2-2V5q0-2 2-2M2 17l6-6 5 5 4-4 5 5M15 8a1.5 1.5 0 1 0 .01 0',
+
  home:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
  chat:'M21 12a9 9 0 0 1-9 9 10 10 0 0 1-4-.9L3 21l1-5a9 9 0 1 1 17-4ZM8 10h8M8 14h5',
  lab:'M9 3h6M10 3v7L4 19q-1 2 1.5 2h13q2.5 0 1.5-2l-6-9V3M7 15h10',
@@ -47,7 +50,7 @@ const read=(k,f)=>{try{return JSON.parse(localStorage.getItem('signal.'+k))??f}c
 const save=(k,v)=>localStorage.setItem('signal.'+k,JSON.stringify(v));
 const S={project:read('project','DTN'),projects:read('projects',['DTN']),page:'home',report:null,
   history:[],brief:{sections:[]},notes:[],metric:'delivery_prob',case:'route',filter:-1,
-  model:'qwen3.5:4b',state:'offline',key:'',conversation:[],ctrl:null,ctx:{report:false,brief:false,recall:true,papers:false}};
+  thread:null,photo:null,stats:null,storing:false,models:[],settings:{},model:'qwen3.5:4b',state:'offline',key:'',conversation:[],ctrl:null,ctx:{report:false,brief:false,recall:true,papers:false}};
 let timer;
 function notice(text){
  const n=$('#notice');n.textContent=text;n.hidden=false;clearTimeout(timer);
@@ -90,18 +93,18 @@ function nav(){
  $('#new-chat').innerHTML=icon('add',true)+'새 대화';
  $('#menu').innerHTML=icon('menu');
  $('#help').innerHTML=icon('help')+'사용 안내';
- statusBox();
+ phoneStatus({state:S.shared?'connected':'off'});statusBox();
 }
 const stateText=()=>({ready:'로컬 모델 준비됨',missing:'모델 준비 중',offline:'Ollama 연결 대기'})[S.state];
 function statusBox(){
- $('#model-info').innerHTML=`<span class="row">${icon('chip')} Qwen3.5 · 4B <span class="spacer"></span><span class="dot ${S.state}"></span></span><small>${stateText()}</small>`;
+ $('#model-info').innerHTML=`<span class="row">${icon('chip')} <span class="ellipsis">${esc(modelTitle(S.model))}</span> <span class="spacer"></span><span class="dot ${S.state}"></span></span><small>${stateText()}</small>`;
 }
 async function health(){
- try{const h=await api('health');S.state=h.state;S.model=h.model}catch{S.state='offline'}
+ try{chooseModel(await api('models'));phoneStatus(await api('phone'))}catch{S.state='offline'}
  statusBox();
 }
 async function loadProject(){
- S.conversation=read('chat.'+S.project,[]);
+ await openSavedConversation();
  const [history,notes]=await Promise.all([api('history'),api('memory')]);
  S.history=history.items; S.notes=notes.items;
  const id=read('experiment.'+S.project,'one');
@@ -111,10 +114,10 @@ function projectDialog(){
  modal('프로젝트 전환',`<div class="stack"><p class="hint">프로젝트별로 대화, 실험 결과와 기억을 분리합니다.</p>${S.projects.map((p,i)=>`<button class="list-btn ${p===S.project?'current':''}" data-project="${i}">${icon('folder')}<span class="ellipsis">${esc(p)}</span></button>`).join('')}
  <form id="project-form" class="row"><input aria-label="새 프로젝트 이름" maxlength="64" required placeholder="새 프로젝트 이름"><button class="primary">추가</button></form></div>`);
  async function choose(name){
-  if(!name||S.ctrl)return notice('진행 중인 대화가 끝난 뒤 전환해 주세요.');
+  if(!name||S.ctrl||S.storing)return notice('진행 중인 대화가 끝난 뒤 전환해 주세요.');
   if(!S.projects.includes(name)){S.projects.push(name);save('projects',S.projects)}
   S.project=name;save('project',name);$('#dialog').close();S.ctx={report:false,brief:false,recall:true,papers:false};
-  S.codeResult=null;S.expResult=null;S.draft=null;
+  S.codeResult=null;S.expResult=null;S.draft=null;S.nsResult=null;S.pairIndex=0;
   await loadProject();go('home');
  }
  $$('[data-project]').forEach(b=>b.onclick=()=>choose(S.projects[+b.dataset.project]));
@@ -131,28 +134,18 @@ async function exportFile(btn,format){
  });
 }
 function exportBtns(){
- return `<div class="actions">${Object.entries({xlsx:'Excel',pptx:'PowerPoint',docx:'Word',md:'Markdown'}).map(([fmt,name])=>`<button class="outline small" data-format="${fmt}">${icon('save',true)} ${name}</button>`).join('')}</div>`;
-}
-function newChat(){
- if(S.ctrl)return notice('응답을 중지한 뒤 새 대화를 시작하세요.');
- const clear=()=>{S.conversation=[];save('chat.'+S.project,[]);S.ctx={report:false,brief:false,recall:true,papers:false};$('#dialog').close();go('chat')};
- if(S.conversation.length){
-  modal('새 대화 시작',`<div class="stack"><p>이 프로젝트의 현재 대화를 지웁니다. 저장한 프로젝트 기억은 유지됩니다.</p>${button('새 대화 시작','confirm')}</div>`);
-  $('#confirm').onclick=clear;
- }else clear();
+ return `<div class="actions">${Object.entries({xlsx:'Excel',pptx:'PowerPoint',docx:'Word',md:'Markdown',...(S.report.config?{zip:'원본과 설정 ZIP'}:{})}).map(([fmt,name])=>`<button class="outline small" data-format="${fmt}">${icon('save',true)} ${name}</button>`).join('')}</div>`;
 }
 function bindShell(){
  $('#choose-project').onclick=projectDialog;
- $('#new-chat').onclick=newChat;
+ $('#new-chat').onclick=resetThread;
+ $('#phone-link').onclick=pairDialog;
  $('#menu').onclick=()=>document.body.classList.add('nav-open');
  $('#shade').onclick=()=>document.body.classList.remove('nav-open');
  $('#side').onclick=()=>document.body.classList.remove('nav-open');
  $('#dialog').onclick=e=>{if(e.target===$('#dialog'))$('#dialog').close()};
- $('#model-info').onclick=async()=>{
-  await health();
-  modal('로컬 모델',`<div class="stack"><h3>Qwen3.5 · 4B</h3><div class="panel-note">${stateText()} · ${esc(S.model)}</div><p>모델 추론은 이 PC의 Ollama에서 실행됩니다. 클라우드 모델로 자동 전환하지 않습니다.</p><code>http://127.0.0.1:11434</code><p class="hint">연결이 안 되면 시작 파일을 다시 실행하세요. 실험 실행과 문서 내보내기는 모델 없이도 사용할 수 있습니다.</p></div>`);
- };
- $('#help').onclick=()=>modal('Signal Lab 사용 안내',`<div class="stack"><h3>실험을 시작하려면</h3><p>라우팅 실험에서 노드 수와 사본 수를 정한 후 실행하세요. 결과를 대화에 첨부하거나 문서로 내려받을 수 있습니다.</p><h3>로컬 작업 범위</h3><p>브리핑 새로고침은 외부 공개 사이트를 읽습니다. 대화는 현재 브라우저에, 실험과 장기 기억은 이 PC에 저장됩니다.</p><h3>내 프로젝트에서 코딩</h3><p>WSL에서 작업 폴더로 이동한 뒤 아래 명령을 실행합니다.</p><pre>~/.local/bin/codex-local</pre></div>`);
+ $('#model-info').onclick=modelDialog;
+ $('#help').onclick=()=>modal('Signal Lab 사용 안내',`<div class="stack"><h3>실험을 시작하려면</h3><p>라우팅 실험에서 노드 수와 사본 수를 정한 후 실행하세요. 결과를 대화에 첨부하거나 문서로 내려받을 수 있습니다.</p><h3>로컬 작업 범위</h3><p>브리핑 새로고침은 외부 공개 사이트를 읽습니다. 대화 기록, 실험 결과와 장기 기억은 PC에 저장됩니다. 휴대폰 연결은 선택한 프로젝트에만 허용됩니다.</p><h3>내 프로젝트에서 코딩</h3><p>WSL에서 작업 폴더로 이동한 뒤 아래 명령을 실행합니다.</p><pre>~/.local/bin/codex-local</pre></div>`);
  window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0)});
  window.addEventListener('unhandledrejection',e=>notice(e.reason?.message||'작업을 완료하지 못했습니다.'));
 }
@@ -177,12 +170,13 @@ const unit=m=>m==='delivery_prob'?'%':m==='latency_avg'?'초':'';
 const format=(v,m)=>v==null?'—':scale(v,m).toFixed(2);
 const fmtDate=t=>new Date(t).toLocaleString('ko-KR',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Seoul'});
 function chart(r,m){
- const pair=r.data.comparisons[0];
+ const pair=r.data.comparisons[S.pairIndex||0]||r.data.comparisons[0];
  if(!pair)return '<div class="blank">같은 시나리오의 비교 결과가 없습니다.</div>';
  const stat=pair.metrics[m];
  const players=[r.data.baseline,pair.candidate];
- const seeds=[...new Set(r.series.map(p=>p.seed))];
- const series=players.map((name,k)=>seeds.length?seeds.map(seed=>scale(r.series.find(row=>row.name===name&&row.seed===seed)?.[m],m)):[scale(k?stat.candidate_mean:stat.baseline_mean,m)]);
+ const points=r.series.filter(row=>!row.scenario||row.scenario===pair.scenario);
+ const seeds=[...new Set(points.map(p=>p.seed))];
+ const series=players.map((name,k)=>seeds.length?seeds.map(seed=>scale(points.find(row=>row.name===name&&row.seed===seed)?.[m],m)):[scale(k?stat.candidate_mean:stat.baseline_mean,m)]);
  const avg=[stat.baseline_mean,stat.candidate_mean];
  if(!stat.n)return '<div class="blank">공통 시드에 유효한 측정값이 없습니다.</div>';
  const colors=['#078577','#7577d8'];
@@ -224,13 +218,16 @@ function chart(r,m){
 }
 function graphCard(compact){
  const r=S.report;
+ const cases=r.data.comparisons;
+ const select=cases.length>1?`<select id="pair-choice" class="field-sm" aria-label="비교 그래프 조건">${cases.map((pair,i)=>`<option value="${i}" ${i===(S.pairIndex||0)?'selected':''}>${esc(pair.scenario)} · ${esc(shortName(pair.candidate))}</option>`).join('')}</select>`:`<span class="meta">${esc(cases[0]?.scenario||'')}</span>`;
  return `<section class="card">
  <div class="sectionbar"><h2>${compact?'라우팅 실험 결과':'프로토콜 비교'}</h2>${compact?'<a href="#lab" class="link">상세 보기 '+icon('next',true)+'</a>':tags(r.config?'The ONE':'CSV',2)}</div>
- <div class="split wrap"><div class="tabbar">${Object.entries(metricNames).map(([k,v])=>`<button data-metric="${k}" class="${S.metric===k?'selected':''}">${v}</button>`).join('')}</div><span class="meta">${esc(r.data.comparisons[0]?.scenario||'')}</span></div>
+ <div class="split wrap"><div class="tabbar">${Object.entries(metricNames).map(([k,v])=>`<button data-metric="${k}" class="${S.metric===k?'selected':''}">${v}</button>`).join('')}</div>${select}</div>
  <div id="graph">${chart(r,S.metric)}</div>
- <div class="chart-legend">${icon(r.config?'lab':'docs',true)}${r.config?`The ONE · 노드 ${r.config.nodes}개 · 시드 ${r.config.seeds}개 · 사본 ${r.config.copies}개`:`CSV · ${r.data.row_count}행 · 첫 번째 비교 조건`}</div></section>`;
+ <div class="chart-legend">${icon(r.config?'lab':'docs',true)}${r.config?`The ONE · 노드 ${r.config.nodes}개 · 시드 ${r.config.seeds}개 · 사본 ${r.config.copies}개`:`CSV · ${r.data.row_count}행 · 조건별 평균`}</div></section>`;
 }
 function bindGraph(){
+ if($('#pair-choice'))$('#pair-choice').onchange=e=>{S.pairIndex=+e.target.value;$('#graph').innerHTML=chart(S.report,S.metric)};
  $$('[data-metric]').forEach(b=>b.onclick=()=>{
   S.metric=b.dataset.metric;
   $$('[data-metric]').forEach(e=>e.classList.toggle('selected',e===b));
@@ -284,12 +281,12 @@ function resultPicker(){
 function bindPicker(){
  $('#result-picker').onchange=async e=>{
   const r=await api('result',{id:e.target.value});
-  if(r.project!==S.project)return notice('원래 프로젝트에 저장했습니다.'); S.report=r;save('experiment.'+S.project,r.id);render();
+  if(r.project!==S.project)return notice('원래 프로젝트에 저장했습니다.'); S.pairIndex=0;S.report=r;save('experiment.'+S.project,r.id);render();
  };
  $$('[data-format]').forEach(b=>b.onclick=()=>exportFile(b,b.dataset.format));
 }
 async function useResult(r){
- if(r.project!==S.project)return notice('원래 프로젝트에 저장했습니다.'); S.report=r;save('experiment.'+S.project,r.id);
+ if(r.project!==S.project)return notice('원래 프로젝트에 저장했습니다.'); S.pairIndex=0;S.report=r;save('experiment.'+S.project,r.id);
  S.history=(await api('history')).items;
  render();notice('결과를 이 프로젝트에 저장했습니다.');
 }
@@ -302,8 +299,8 @@ function lab(){
  <div class="split"><h2>새 실험</h2>${tags('The ONE',0)}</div>
  <p class="hint">Epidemic과 Binary Spray and Wait를 RandomWaypoint 환경에서 각각 1,800초간 시뮬레이션합니다.</p>
  <form id="simulate" class="stack">
- <div class="three">${number('nodes','노드 수',10,100,r.config?.nodes||30)}${number('seeds','시드 수',1,5,r.config?.seeds||3)}${number('copies','사본 수',2,20,r.config?.copies||6)}</div>
- <div class="meta">노드 10~100개 · 시드 1~5개 · 사본 2~20개</div>
+ <div class="three"><label>노드 수<input name="nodes" type="text" value="${esc(String(r.config?.nodes||30))}" required maxlength="16" placeholder="30,50,70"></label>${number('seeds','시드 수',1,5,r.config?.seeds||3)}${number('copies','사본 수',2,20,r.config?.copies||6)}</div>
+ <div class="meta">노드 10~100개 · 시드 1~5개 · 사본 2~20개<br>노드 수에 30,50,70처럼 최대 세 조건을 적으면 한 번에 비교합니다.</div>
  ${button('시뮬레이션 실행','run','play')}</form><hr>
  ${button('CSV 결과 가져오기','import','folder','outline')}
  </section></div>
@@ -314,7 +311,10 @@ function lab(){
  $('#ns-tab').onclick=nsLab;
  $('#simulate').onsubmit=e=>{
   e.preventDefault();
-  const data=Object.fromEntries([...new FormData(e.target)].map(([k,v])=>[k,Number(v)]));
+  const form=new FormData(e.target);
+  const counts=String(form.get('nodes')).split(',').map(n=>Number(n.trim()));
+  if(counts.length>3||new Set(counts).size!==counts.length||counts.some(n=>!Number.isInteger(n)||n<10||n>100))return notice('10~100 사이의 서로 다른 정수를 최대 3개 입력하세요.');
+  const data={nodes:counts.length===1?counts[0]:counts,seeds:Number(form.get('seeds')),copies:Number(form.get('copies'))};
   busy($('#run'),'시드별로 시뮬레이션 실행 중…',async()=>useResult(await api('simulate',data)));
  };
  $('#interpret').onclick=()=>promptAction('report');
@@ -449,7 +449,7 @@ function code(){
  for(const [id,mode] of [['test','verify'],['sample','example'],['repair','ai']]){
   $('#'+id).onclick=e=>busy(e.currentTarget,'검증 중…',async()=>{
    const selected=S.case,project=S.project;
-   const r=await api('code',{case:selected,mode:mode==='ai'?$('#mode').value:mode,source:$('#source').value,goal:$('#instruction').value,attempts:+$('#attempts').value});
+   const r=await api('code',{model:S.model,case:selected,mode:mode==='ai'?$('#mode').value:mode,source:$('#source').value,goal:$('#instruction').value,attempts:+$('#attempts').value});
    if(S.case===selected&&S.project===project){S.codeResult=r;output();S.notes=(await api('memory')).items;}
    notice('코드 검증 · '+(statuses[r.status]||r.status));
   });
@@ -471,7 +471,7 @@ function loop(){
  '<p class="hint">개선용 과제의 실패 기록에서 새 지침을 도출하고, 별도의 평가용 과제에만 적용합니다. 한 번의 비교로 일반화 성능을 판단할 수 없습니다.</p>'}</section></div>`;
  $('#learn').onchange=e=>$('#holdout').value=caseOpts[e.target.value==='route'?'spray':'route'];
  $('#compare-harness').onclick=e=>busy(e.currentTarget,'기존 지침과 개선안 비교 중…',async()=>{
-  const p=S.project, r=await api('experiment',{case:$('#learn').value,attempts:+$('#tries').value});
+  const p=S.project, r=await api('experiment',{model:S.model,case:$('#learn').value,attempts:+$('#tries').value});
   if(S.project===p){S.expResult=r;S.notes=(await api('memory')).items;render()}
  });
 }
@@ -511,7 +511,7 @@ function bindPrompts(){
 function promptAction(name){askFromHome(prompts[name],name)}
 function askFromHome(text,ctx){
  if(!text.trim())return;
- if(S.ctrl)return notice('응답 생성 중입니다.');
+ if(S.ctrl||S.storing)return notice('응답 생성 중입니다.');
  S.ctx.papers=ctx==='papers';S.ctx.report=ctx==='report';S.ctx.brief=ctx==='brief';
  S.pending=text.trim();go('chat');
 }
@@ -521,7 +521,7 @@ function drawMessages(){
   box.innerHTML=`<div class="chat-empty"><img src="mark.svg" alt=""><h2>연구를 어디서부터 시작할까요?</h2><p class="hint">실험 결과나 브리핑을 선택하면 해당 자료를 함께 읽고 답변합니다.</p><div class="actions">${['실험 해석','브리핑 요약','연구 아이디어'].map((text,i)=>`<button class="outline" data-prompt="${Object.keys(prompts)[i]}">${text}</button>`).join('')}</div></div>`;bindPrompts();return;
  }
  box.innerHTML=S.conversation.map((m,i)=>`<div class="chat-row ${m.role==='user'?'user':'assistant'}">${m.role==='user'?'':sp('spark')}<div class="bubble">
- ${m.role==='user'?'':`<div class="meta">${m.articles?'뉴스 피드':m.edit?'문서 도구':'Qwen3.5 · 4B'} <button class="plain" data-copy="${i}" aria-label="답변 복사">${icon('copy',true)}</button></div>`}
+ ${m.role==='user'?'':`<div class="meta">${m.articles?'뉴스 피드':m.edit?'문서 도구':esc(modelTitle(m.model||S.model))} <button class="plain" data-copy="${i}" aria-label="답변 복사">${icon('copy',true)}</button></div>`}
  <div class="chat-text">${m.role==='assistant'&&m.content?formatAnswer(m.content):esc(m.content||'답변을 준비하고 있습니다…')}</div>
  ${m.articles?.length?`<div class="actions">${m.articles.map((url,index)=>`<a class="link" href="${safeLink(url)}" target="_blank" rel="noopener noreferrer">${index+1}번 원문 ${icon('open',true)}</a>`).join('')}</div>`:''}
  ${m.edit?'<a class="link" href="#docs">문서 도구에서 이름 넣기 →</a>':''}
@@ -531,13 +531,21 @@ function drawMessages(){
 function chat(){
  const toggles={report:`실험 결과 · ${S.report.data.comparisons[0]?.scenario||'선택됨'}`,brief:`브리핑 · ${S.brief.date}`,recall:'프로젝트 기억',papers:'등록 문헌 검색'};
  $('#content').innerHTML=`<div class="chat-shell">
- ${panelHead('AI 연구 대화','Qwen3.5 4B · 이 PC에서 답변을 생성합니다.')}
+ ${panelHead('AI 연구 대화','',`<div class="actions">${button('대화 기록','chat-list','clock','outline small')}${button('저장','export-thread','save','outline small')}</div>`)}
+ <div class="chat-toolbar split wrap"><strong id="thread-title" class="ellipsis"></strong><button class="link" id="chat-model">${esc(modelTitle(S.model))}</button></div>
  <div id="messages" class="chat-messages"></div>
- <div class="bottom"><form class="ask-form" id="send-form">
+ <div class="bottom">
+ <div class="split wrap"><button class="outline small" id="photo-title" hidden></button><span id="stat" class="meta"></span></div>
+ <form class="ask-form" id="send-form">
+ <input type="file" id="photo-input" accept="image/png,image/webp,image/jpeg" hidden>
+ <button type="button" class="plain" id="attach" aria-label="이미지 첨부" title="이미지 한 장 · 최대 6MB · 이번 질문에만 사용">${icon('photo')}</button>
  <textarea rows="1" required maxlength="12000" id="question" aria-label="질문" placeholder="메시지 입력 · Shift + Enter로 줄바꿈"></textarea>
  <button class="send" id="submit" aria-label="${S.ctrl?'중지':'전송'}">${icon(S.ctrl?'stop':'up')}</button>
  </form><div class="actions">${Object.entries(toggles).map(([k,t])=>`<label class="check"><input type="checkbox" data-ctx="${k}" ${S.ctx[k]?'checked':''}>${esc(t)}</label>`).join('')}</div></div></div>`;
- drawMessages();
+ drawMessages();updateThreadInfo();photoPicker();
+ $('#chat-list').onclick=threadPicker;
+ $('#export-thread').onclick=exportThread;
+ $('#chat-model').onclick=modelDialog;
  $$('[data-ctx]').forEach(c=>c.onchange=()=>S.ctx[c.dataset.ctx]=c.checked);
  const form=$('#send-form'),area=$('#question');
  area.oninput=()=>{area.style.height='auto';area.style.height=area.scrollHeight+'px'};
@@ -550,18 +558,21 @@ function chat(){
  }
 }
 async function sendChat(text){
- if(!text||S.ctrl)return;
+ if(!text||S.ctrl||S.storing)return;
+ if(S.conversation.length>=200)return notice('메시지 한도에 도달했습니다. 새 대화를 시작하세요.');
  const txt=$('#question');txt.value='';txt.style.height='auto';
  S.ctrl=new AbortController();
  S.conversation.push({role:'user',content:text});
- const messages=S.conversation.slice(-15);
+ const messages=S.conversation.slice(-15).map(m=>({role:m.role,content:m.content.slice(0,12000)}));
  while(messages.length>1&&messages.reduce((n,m)=>n+m.content.length,0)>27000)messages.splice(0,2);
- const answer={role:'assistant',content:''};S.conversation.push(answer);
+ const answer={role:'assistant',content:''};S.conversation.push(answer);S.stats='';updateThreadInfo();
  drawMessages();$('#submit').innerHTML=icon('stop');$('#submit').ariaLabel='응답 중지';
  const toBottom=()=>{if($('#messages'))window.scrollTo(0,document.body.scrollHeight)};
  toBottom();
  try{
-  const response=await request('chat',{messages,report:S.ctx.report?S.report.id:'',brief:S.ctx.brief?S.brief.date:'',recall:S.ctx.recall,papers:S.ctx.papers},S.ctrl.signal);
+  const photo=S.photo;
+  const image=photo?await bytesFor(photo):undefined;
+  const response=await request('chat',{messages,image,model:S.model,settings:S.settings,report:S.ctx.report?S.report.id:'',brief:S.ctx.brief?S.brief.date:'',recall:S.ctx.recall,papers:S.ctx.papers},S.ctrl.signal);
   if(!response.ok)throw Error((await response.json()).error);
   const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer='',done=false;
@@ -574,6 +585,8 @@ async function sendChat(text){
     answer.content+=obj.text||'';if(obj.sources)answer.sources=obj.sources;if(obj.done)done=true;
     if(obj.articles)answer.articles=obj.articles;
     if(obj.edit)answer.edit=true;
+    if(obj.model)answer.model=obj.model;
+    if(obj.tokens)S.stats=obj.tokens+' 토큰'+(obj.speed?' · '+obj.speed+' 토큰/초':'');
    }
    const last=$('#messages .chat-row:last-child .chat-text');
    if(last&&answer.content){
@@ -582,14 +595,20 @@ async function sendChat(text){
    }
   }
   if(!answer.content.trim()||!done)throw Error('응답이 비어 있거나 중단되었습니다.');
+  S.photo=null;
+  if($('#photo-title'))$('#photo-title').hidden=true;
  }catch(err){
   if(!answer.content){S.conversation.splice(-2);if($('#question'))$('#question').value=text}
   else answer.content+='\n\n[응답 중지]';
   notice(err.name==='AbortError'?'응답 생성을 중지했습니다.':err.message);
  }finally{
-  S.ctrl=null;S.conversation=S.conversation.slice(-60);
+  S.ctrl=null;S.storing=true;
   if($('#submit')){$('#submit').innerHTML=icon('up');$('#submit').ariaLabel='전송';drawMessages()}
-  save('chat.'+S.project,S.conversation);
+  try{
+   if(answer.content.trim())await storeConversation();
+  }catch(error){notice('대화를 저장하지 못했습니다. 저장 버튼으로 내려받으세요. '+error.message)}
+  finally{S.storing=false;updateThreadInfo()}
+
  }
 }
 function render(){
@@ -603,9 +622,11 @@ async function start(){
  const init=await fetch('/api/start');
  if(!init.ok)throw Error('서버에 연결하지 못했습니다.');
  Object.assign(S,await init.json());
+ chooseModel(await api('models'));phoneStatus(await api('phone'));
  await Promise.all([loadProject(),api('brief').then(b=>S.brief=b)]);
  bindShell();render();
  setInterval(health,25000);
+ setInterval(()=>syncThread().catch(()=>{}),12000);
 }
 start().catch(err=>{
  $('#content').innerHTML=`<section class="card stack"><h2>자료를 불러오지 못했습니다.</h2><p>${esc(err.message)}</p>${button('다시 연결','reload','refresh')}</section>`;
@@ -658,7 +679,7 @@ async function papersView(){
 }
 function seedsTable(){
  if(!S.report.series.length)return '';
- return `<details class="card"><summary>시드별 측정값 보기</summary><div class="overflow"><table><thead><tr><th>프로토콜</th><th>시드</th><th>전달률 (%)</th><th>평균 지연 (초)</th><th>오버헤드</th></tr></thead><tbody>${S.report.series.map(row=>`<tr><td>${esc(shortName(row.name))}</td><td>${row.seed}</td>${Object.keys(metricNames).map(m=>`<td>${format(row[m],m)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
+ return `<details class="card"><summary>시드별 측정값 보기</summary><div class="overflow"><table><thead><tr><th>조건</th><th>프로토콜</th><th>시드</th><th>전달률 (%)</th><th>평균 지연 (초)</th><th>오버헤드</th></tr></thead><tbody>${S.report.series.map(row=>`<tr><td>${esc(row.scenario||S.report.data.comparisons[0]?.scenario)}</td><td>${esc(shortName(row.name))}</td><td>${row.seed}</td>${Object.keys(metricNames).map(m=>`<td>${format(row[m],m)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
 }
 
 

@@ -2,7 +2,7 @@
 
 Windows에서 한국어로 AI와 대화하고, 네트워크 실험을 돌리고, 결과를 Word·Excel·PowerPoint로 저장할 수 있습니다. 기본 모델은 이 PC에서 실행되는 **Qwen3.5 4B**입니다. OpenAI API 키나 유료 구독 없이 시작할 수 있습니다.
 
-**[ZIP 다운로드](https://github.com/ksjssu/localcodex/archive/refs/heads/main.zip)** · [첫 실행](#첫-실행) · [터미널에서 코딩하기](#터미널에서-코딩하기) · [문제 해결](#문제-해결)
+**[ZIP 다운로드](https://github.com/ksjssu/localcodex/archive/refs/heads/main.zip)** · [첫 실행](#첫-실행) · [휴대폰 연결](#휴대폰-연결) · [터미널에서 코딩하기](#터미널에서-코딩하기) · [문제 해결](#문제-해결)
 
 ## 첫 실행
 
@@ -75,6 +75,27 @@ git clone https://github.com/ksjssu/localcodex.git && cd localcodex && bash star
 
 ![Signal Lab 연구 개요 화면. 왼쪽에는 연구 메뉴, 가운데에는 AI 질문창과 라우팅 실험 그래프, 오른쪽에는 데일리 브리핑이 있습니다.](research_assistant/preview.png)
 
+## 휴대폰 연결
+
+PC에서 실행 중인 모델과 대화를 휴대폰 브라우저에서 이어서 쓸 수 있습니다. 기본은 **연결 꺼짐**입니다. PC에서 공유할 프로젝트를 먼저 선택하세요.
+
+1. **환경 선택** · PC와 휴대폰을 같은 사설망에 연결하세요. 이미 두 기기에서 Tailscale을 사용한다면 해당 주소도 선택할 수 있습니다. 공인 주소만 보유한 PC는 [모바일 핫스팟 또는 Android USB 연결 안내](research_assistant/PHONE_NETWORK.md)를 먼저 확인하세요.
+2. **PC** · 대시보드 오른쪽 위 **휴대폰 연결 → 연결 방식 → 연결 코드 만들기**를 누릅니다.
+3. **휴대폰** · 3분 안에 QR을 읽거나 표시된 HTTPS 주소를 열어 연결 번호 8자리를 입력합니다. 자체 서명 인증서를 사용합니다. 인증서 경고가 나오면 휴대폰의 SHA-256 지문을 PC에 표시된 값과 대조하세요. 확인할 수 없거나 다르면 중단하세요.
+4. **PC** · 두 화면의 확인 번호 6자리가 같고 본인이 보낸 요청일 때만 승인합니다.
+5. **휴대폰** · 대화 목록에서 이어갈 대화를 선택하거나 새로 시작합니다. 하단 **결과**와 **브리핑**에서 측정값과 뉴스를 볼 수 있습니다. PC에서는 **AI 연구 대화 → 대화 기록**을 열면 됩니다.
+
+한 번에 기기 한 대에 한 프로젝트를 최대 8시간 공유합니다. 해당 프로젝트의 대화·결과 열람과 문헌·기억 참조를 허용합니다. 코드 실행, 파일 편집, 기억 관리, 다른 프로젝트 조회는 허용하지 않습니다. 사용 후 PC의 **연동 관리 → 연결 종료**를 누르세요. 컴퓨터와 대시보드가 실행 중이어야 하며 방화벽을 끄거나 공유기 포트를 인터넷에 공개할 필요가 없습니다.
+
+[휴대폰 전용 화면 미리보기](research_assistant/mobile-preview.png) · [연결 방식별 준비와 문제 해결](research_assistant/PHONE_NETWORK.md)
+
+## 대화와 실험 활용하기
+
+- **대화 기록**에서 제목·본문을 검색하고 자주 쓰는 대화를 별표로 고정하세요. 새 대화를 시작해도 이전 기록이 유지됩니다. **저장**으로 현재 대화를 Markdown 파일로 내려받을 수 있습니다.
+- 왼쪽 아래 **모델 이름**을 누르면 이 PC의 로컬 모델을 선택하고 메모리 사용량, 문맥 길이, 이미지·도구·추론 지원 여부를 확인할 수 있습니다. 온도와 출력 길이, 추론 사용 여부는 다음 대화 요청에 적용됩니다. 추론을 사용해도 최종 답변만 표시합니다.
+- **이미지 첨부**로 그래프나 오류 화면을 추가하고 질문하세요. 이미지 지원 모델에서 JPEG·PNG·WebP 한 장을 받습니다. 최대 6MiB, 2,000만 화소이며 이미지 자체는 대화 기록에 보관하지 않습니다. 답변에는 이미지에서 읽은 정보가 남을 수 있습니다.
+- **라우팅 실험**의 노드 수에 `10,12`처럼 서로 다른 값을 최대 세 개까지 입력하세요. 같은 사본 수와 시드로 실험한 후 그래프의 조건을 바꿔 볼 수 있습니다. **원본과 설정 ZIP**에는 실행 목록과 설정, The ONE 원본 보고서, 비교표가 들어갑니다.
+
 ## 터미널에서 코딩하기
 
 대시보드 없이 로컬 Codex부터 사용하려면 **`start.sh`가 있는 폴더의 Ubuntu 터미널**에서 실행합니다.
@@ -142,6 +163,8 @@ bash start.sh --cli
 | `/model`에 GPT만 표시됨 | 기존 대화창에서 나와 `bash start.sh --cli`로 새 세션을 여세요. 일반 `codex`와 로컬 실행기의 설정은 분리됩니다. |
 | `codex-local: command not found` | 전체 또는 CLI 설치 후 `~/.local/bin/codex-local`로 실행하세요. |
 
+[실제 검증 결과와 참고한 로컬 AI 도구](research_assistant/VALIDATION.md)
+
 ## 종료와 업데이트
 
 - **종료**하려면 설치 폴더의 Ubuntu 터미널에서 `bash start.sh --stop`을 실행합니다. 이 실행기가 시작한 서비스만 종료합니다. 기존 Ollama나 별도로 등록한 서비스는 유지됩니다.
@@ -156,7 +179,7 @@ bash start.sh --stop && git pull --ff-only && bash start.sh
 <summary>저장 위치와 인터넷 사용 범위</summary>
 
 - 모델 추론은 로컬 Ollama를 사용합니다. 설치 파일 다운로드와 뉴스·논문 수집에는 인터넷이 필요합니다. 전체 실행 시 오늘의 브리핑이 없으면 공개 사이트에서 수집을 시도합니다. 한 번만 수집하려면 `bash start.sh --brief`를 실행하세요.
-- 대화는 현재 브라우저에 저장됩니다. 프로젝트 기억, 추출한 문헌 본문, 실험 및 코드 기록은 WSL의 `~/.local/state/research-assistant/`에 남습니다. 브리핑은 설치 폴더의 `AI-통신-브리핑/daily/`에 저장됩니다.
+- 대화는 WSL의 `~/.local/state/research-assistant/conversations.sqlite3`에 저장됩니다. 기존 브라우저에만 있던 대화는 이어서 사용하거나 새 대화를 시작할 때 옮깁니다. 같은 폴더에 프로젝트 기억, 추출한 문헌 본문, 실험 및 코드 기록도 남습니다. 브리핑은 설치 폴더의 `AI-통신-브리핑/daily/`에 저장됩니다.
 - 실행 파일과 Python 환경은 `~/.local/share/signal-lab/`, 시뮬레이터는 `~/.local/share/research-assistant/`에 있습니다. 실행기가 시작한 서비스의 로그는 `~/.local/state/signal-lab/`에 남습니다.
 - 프로젝트 구분은 사용자 인증이나 암호화를 제공하지 않습니다. 비밀번호와 API 키를 메모에 저장하지 마세요.
 
@@ -173,6 +196,12 @@ source "$HOME/.local/share/signal-lab/venv/bin/activate"
 (cd deploy && python -B -m unittest)
 (cd research_assistant && python -B -m unittest)
 (cd AI-통신-브리핑 && python -B -m unittest)
+```
+
+실제 Ollama와 공개 뉴스 피드도 검사하려면 같은 가상 환경에서 아래 명령을 실행하세요. 임시 작업 폴더에 예제 코드를 만들고, 모델이 작성한 수정안을 별도 검증합니다.
+
+```bash
+python -B scripts/verify_local.py --news --live
 ```
 
 </details>

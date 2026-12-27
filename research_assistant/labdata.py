@@ -8,14 +8,17 @@ import subprocess
 import sys
 import tempfile
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlsplit
+from zipfile import ZIP_DEFLATED, ZipFile
 from zoneinfo import ZoneInfo
 
 import assistant
 import memory
 import metrics
 import one_runner
+import sweep
 from office import check_office
 
 ROOT = assistant.RUNS
@@ -40,7 +43,7 @@ def snapshot(path, baseline, key, project, name, case):
         with path.open(encoding="utf8") as src:
             for row in csv.DictReader(src):
                 stat = metrics._one_report(path.parent, row["report"], 1)
-                series.append({"name": row["protocol"], "seed": int(row["seed"]), **metrics._values(stat, 1)})
+                series.append({"scenario": row["scenario"], "name": row["protocol"], "seed": int(row["seed"]), **metrics._values(stat, 1)})
     return {"id": key, "project": project, "title": name, "config": case, "data": evaluation,
             "series": series, "date": datetime.now(KST).isoformat(timespec="seconds")}
 
@@ -73,6 +76,35 @@ def history(project):
     return sorted(summaries, key=lambda row: row["date"], reverse=True)[:100]
 
 
+def experiment_archive(report):
+    """Package only known simulator outputs, excluding all other files in the run folder."""
+    case = report["config"]
+    if not case:
+        raise ValueError("The ONE 실험에서만 원본 보고서를 내려받을 수 있습니다.")
+    root = SAMPLE.parent if report["id"] == "one" else ROOT / report["id"]
+    groups = case["nodes"] if isinstance(case["nodes"], list) else None
+    paths = ["runs.csv"]
+    if groups:
+        paths.append("sweep.json")
+    for folder in ([f"RWP-{int(n)}/" for n in groups] if groups else [""]):
+        if folder:
+            paths.append(folder + "runs.csv")
+        paths.append(folder + "experiment.txt")
+        for seed in range(1, case["seeds"] + 1):
+            for protocol in one_runner.PROTOCOLS:
+                paths.append(f"{folder}reports/{protocol}_s{seed}_MessageStatsReport.txt")
+    buffer = BytesIO()
+    with ZipFile(buffer, "w", compression=ZIP_DEFLATED) as archive:
+        for name in paths:
+            path = root / name
+            if not path.is_file() or path.resolve() != path or path.stat().st_size > 1_048_576:
+                raise ValueError("실험 파일이 없거나 올바르지 않습니다.")
+            archive.writestr(name, path.read_bytes())
+        archive.writestr("analysis.md", metrics.render(report["data"]))
+        archive.writestr("settings.json", json.dumps(case, indent=2))
+    return buffer.getvalue()
+
+
 def create(body, from_csv=False):
     project = project_name(body)
     ROOT.mkdir(parents=True, mode=0o700, exist_ok=True)
@@ -95,8 +127,13 @@ def create(body, from_csv=False):
             title = f"CSV · {baseline} 기준"
         else:
             case = {name: body[name] for name in ("nodes", "seeds", "copies")}
-            path = one_runner.simulate(work, **case)
-            title = f"The ONE · {case['nodes']}노드 · {case['seeds']}시드"
+            if isinstance(case["nodes"], list):
+                path = sweep.run(work, **case)
+                counts = ", ".join(map(str, case["nodes"]))
+            else:
+                path = one_runner.simulate(work, **case)
+                counts = str(case["nodes"])
+            title = f"The ONE · {counts}노드 · {case['seeds']}시드"
             baseline = "EpidemicRouter"
         report = snapshot(path, baseline, "", project, title, case)
         folder = Path(tempfile.mkdtemp(prefix="lab-", dir=ROOT))

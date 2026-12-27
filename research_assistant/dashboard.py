@@ -12,15 +12,21 @@ from tempfile import TemporaryDirectory
 
 import actions
 import assistant
+import conversations
 import cover
 import hangul
 import labdata
 import live_news
 import memory
 import metrics
+import mobile
+import model_options
 import ns3_runner
 import papers
+import phone_transport
+import vision_input
 from export import export_report
+from pairing import hub
 
 WEB = Path(__file__).resolve().parent / "web"
 MODEL = "qwen3.5:4b"
@@ -28,24 +34,59 @@ PORT = 8765
 KEY = secrets.token_urlsafe(32)
 LOCK = threading.Lock()
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+          "/workspace.js": ("workspace.js", "text/javascript"),
           "/style.css": ("style.css", "text/css"), "/mark.svg": ("mark.svg", "image/svg+xml")}
 MIME = {
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "md": "text/markdown",
+    "zip": "application/zip",
 }
 ERRORS = (*assistant.ERRORS, subprocess.TimeoutExpired, AttributeError, OverflowError)
 
 
 def model_status():
-    try:
-        models = assistant.ollama("/api/tags")["models"]
-    except ERRORS:
-        return {"model": MODEL, "state": "offline"}
-    ready = any(m.get("name") == MODEL and not m.get("remote_model") and not m.get("remote_host")
-                for m in models if isinstance(m, dict))
-    return {"model": MODEL, "state": "ready" if ready else "missing"}
+    inventory = model_options.inventory()
+    return {"model": inventory["default"], "state": inventory["state"]}
+
+
+def thread_action(data):
+    project = labdata.project_name(data)
+    operation = data.get("operation", "list")
+    scope = labdata.ROOT, project
+    key = data.get("id")
+    version = data.get("version")
+    if operation == "list":
+        return {"items": conversations.listing(*scope, data.get("search", ""))}
+    if operation == "load":
+        return conversations.load(*scope, key)
+    if operation == "save":
+        return conversations.save(*scope, data["messages"], thread_id=key, version=version)
+    if operation == "rename":
+        return conversations.rename(*scope, key, version, data["title"])
+    if operation == "pin":
+        return conversations.pin(*scope, key, version, data["pinned"])
+    if operation == "delete":
+        if not conversations.remove(*scope, key, version):
+            raise ValueError("해당 대화가 없습니다.")
+        return {"ok": True}
+    raise ValueError("지원하지 않는 대화 작업입니다.")
+
+
+def phone_action(data):
+    action = data.get("operation", "status")
+    if action == "addresses":
+        return {"addresses": phone_transport.detect()}
+    if action == "start":
+        return hub.start(data["host"], labdata.project_name(data), mobile.phone_handler(Dashboard, LOCK, model_status))
+    if action == "approve":
+        return hub.approve(data["confirm"])
+    if action == "stop":
+        return hub.close()
+    if action == "status":
+        return hub.status()
+    raise ValueError("지원하지 않는 연결 작업입니다.")
 
 
 def chat_context(body, sources=None):
@@ -95,6 +136,12 @@ def chat_context(body, sources=None):
 def dispatch(action, data):
     if action == "health":
         return model_status()
+    if action == "models":
+        return model_options.inventory()
+    if action == "threads":
+        return thread_action(data)
+    if action == "phone":
+        return phone_action(data)
     if action == "memory":
         return labdata.notes(data)
     if action == "papers":
@@ -124,10 +171,12 @@ def dispatch(action, data):
         return labdata.create(data, from_csv=action == "import")
     if action == "office":
         return labdata.inspect_office(data)
-    if action == "code":
-        return actions.code(data, MODEL)
-    if action == "experiment":
-        return actions.experiment(data, MODEL)
+    if action in ("code", "experiment"):
+        opts = data.copy()
+        model = opts.pop("model", None)
+        if action == "experiment" or opts.get("mode") in ("multi", "repair"):
+            model = model_options.resolve(model, tools=True)["name"]
+        return actions.code(opts, model or MODEL) if action == "code" else actions.experiment(opts, model)
     raise ValueError("지원하지 않는 작업입니다.")
 
 
@@ -213,7 +262,7 @@ class Dashboard(BaseHTTPRequestHandler):
             return self.respond({"error": "다른 작업이 진행 중입니다. 완료 후 다시 실행하세요."}, 409)
         try:
             length = int(self.headers.get("Content-Length", "-1"))
-            limit = 24_000_000 if action in ("office", "papers", "name-copy") else 2_000_000
+            limit = 24_000_000 if action in ("office", "papers", "name-copy") else 9_000_000 if action == "chat" else 2_000_000
             if self.headers.get_content_type() != "application/json" or not 0 < length <= limit:
                 return self.respond({"error": "요청 크기 또는 형식을 확인하세요."}, 400)
             body = json.loads(self.rfile.read(length))
@@ -232,12 +281,18 @@ class Dashboard(BaseHTTPRequestHandler):
                 fmt = body["format"]
                 if fmt not in MIME:
                     raise ValueError("지원하지 않는 다운로드 형식입니다.")
-                raw = (metrics.render(result["data"]).encode() if fmt == "md"
-                       else export_report(result["data"], fmt))
+                if fmt == "zip":
+                    raw = labdata.experiment_archive(result)
+                elif fmt == "md":
+                    raw = metrics.render(result["data"]).encode()
+                else:
+                    raw = export_report(result["data"], fmt)
                 self.headers_for(MIME[fmt], len(raw), filename=f"SignalLab-{result['id']}.{fmt}")
                 self.wfile.write(raw)
                 return
             self.respond(dispatch(action, body))
+        except conversations.ConflictError as exc:
+            self.respond({"error": str(exc)}, 409)
         except (BrokenPipeError, ConnectionResetError):
             return
         except ERRORS as exc:
@@ -251,7 +306,7 @@ class Dashboard(BaseHTTPRequestHandler):
         sources = []
         context = chat_context(body, sources)
         text = context[-1]["content"].strip()
-        if not body.get("brief") and not body.get("papers") and simple_news(text):
+        if not any(body.get(k) for k in ("brief", "papers", "image")) and simple_news(text):
             topic = "telecom" if re.search("통신|telecom|[56]g", text, re.IGNORECASE) else "ai"
             feed = live_news.latest_news(topic)
             return self.direct({"text": live_news.display(feed, links=False),
@@ -259,12 +314,13 @@ class Dashboard(BaseHTTPRequestHandler):
         if re.search(r"\.(?:pptx|hwp)\b", text, re.IGNORECASE) and re.search("이름|성명|발표자", text):
             return self.direct({"text": "문서 도구에서 파일을 선택하고 이름을 입력하면 편집한 사본을 내려받습니다. "
                                  "브라우저에서는 입력한 PC 경로를 직접 열 수 없습니다.", "edit": True})
-        if model_status()["state"] != "ready":
-            raise RuntimeError("로컬 모델이 준비되지 않았습니다. Ollama의 실행 상태를 확인하세요.")
+        selected = model_options.resolve(body.get("model"))
+        settings = model_options.chat_options(selected, body.get("settings", {}))
+        if "image" in body:
+            context[-1]["images"] = [vision_input.prepare(body["image"], selected)]
         client = HTTPConnection("127.0.0.1", 11434, timeout=180)
         try:
-            payload = {"model": MODEL, "messages": context, "stream": True, "think": False,
-                       "options": {"temperature": 0.25, "num_predict": 3072}}
+            payload = {"model": selected["name"], "messages": context, "stream": True, **settings}
             client.request("POST", "/api/chat", json.dumps(payload, ensure_ascii=False).encode(),
                            {"Content-Type": "application/json"})
             stream = client.getresponse()
@@ -278,9 +334,16 @@ class Dashboard(BaseHTTPRequestHandler):
                             or not isinstance(chunk.get("message", {}), dict)):
                         raise ValueError("추론 오류")
                     item = {"text": chunk.get("message", {}).get("content", ""), "done": chunk.get("done", False)}
-                    if item["done"] and sources:
-                        item["sources"] = sources
-                    self.wfile.write(json.dumps(item, ensure_ascii=False).encode() + b"\n")
+                    if item["done"]:
+                        item["model"] = selected["name"]
+                        if sources:
+                            item["sources"] = sources
+                        if isinstance(chunk.get("eval_count"), int):
+                            item["tokens"] = chunk["eval_count"]
+                            duration = chunk.get("eval_duration")
+                            if isinstance(duration, (float, int)) and duration > 0:
+                                item["speed"] = round(1e9 * chunk["eval_count"] / duration, 1)
+                    self.emit(item)
                     if item["done"]:
                         return
                 raise ValueError("응답 중단")
@@ -289,12 +352,17 @@ class Dashboard(BaseHTTPRequestHandler):
         finally:
             client.close()
 
+    def emit(self, item):
+        self.wfile.write(json.dumps(item, ensure_ascii=False).encode() + b"\n")
+
     def direct(self, answer):
-        payload = (json.dumps({**answer, "done": True}, ensure_ascii=False) + "\n").encode()
-        self.headers_for("application/x-ndjson; charset=utf-8", len(payload))
-        self.wfile.write(payload)
+        self.headers_for("application/x-ndjson; charset=utf-8")
+        self.emit({**answer, "done": True})
 
 
 if __name__ == "__main__":
     with ThreadingHTTPServer(("127.0.0.1", PORT), Dashboard) as server:
-        server.serve_forever()
+        try:
+            server.serve_forever()
+        finally:
+            hub.close()

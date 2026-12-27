@@ -69,6 +69,8 @@ raise SystemExit(0 if binary and runtime.compatible(Path(binary), runtime.RELEAS
     fi
 fi
 if [[ $mode == full ]]; then
+    command -v openssl >/dev/null || packages+=(openssl)
+    command -v ip >/dev/null || packages+=(iproute2)
     command -v g++ >/dev/null || packages+=(g++)
     if ! command -v java >/dev/null || ! command -v javac >/dev/null; then
         packages+=(openjdk-17-jdk-headless)
