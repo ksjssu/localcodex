@@ -12,9 +12,9 @@ exit /b 2
 :setup
 powershell.exe -NoProfile -NonInteractive -Command ^
  "$ErrorActionPreference = 'Stop';" ^
- "$folder = (Resolve-Path -LiteralPath $env:BRIEF_FOLDER).Path;" ^
- "if (-not (Test-Path -LiteralPath (Join-Path $folder 'digest.py'))) {throw 'Missing digest.py'};" ^
- "$run = '--distribution Ubuntu-22.04 --cd ' + [char]34 + $folder + [char]34 + ' --exec /usr/bin/python3 -B digest.py';" ^
+ "$folder = Split-Path -Parent (Resolve-Path -LiteralPath $env:BRIEF_FOLDER).Path;" ^
+ "if (-not (Test-Path -LiteralPath (Join-Path $folder 'start.sh'))) {throw 'Missing start.sh'};" ^
+ "$run = '--cd ' + [char]34 + $folder + [char]34 + ' --exec /bin/bash ./start.sh --brief';" ^
  "$action = New-ScheduledTaskAction -Execute (Join-Path $env:WINDIR 'System32\wsl.exe') -Argument $run;" ^
  "$trigger = New-ScheduledTaskTrigger -Daily -At ([datetime]::ParseExact($env:BRIEF_TIME,'HH:mm',$null));" ^
  "$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 10);" ^

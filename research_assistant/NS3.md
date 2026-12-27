@@ -1,6 +1,6 @@
 # ns-3 경로 전환 검증
 
-WSL Ubuntu 22.04의 연구 비서 폴더에서 다음 명령을 실행합니다. 인터넷이나 로컬 모델이 필요하지 않습니다.
+저장소 루트에서 [시작 안내](../README.md)를 따라 환경을 준비합니다. 처음 설치할 때 Ubuntu 패키지를 내려받으므로 인터넷이 필요합니다. 설치 후에는 `research_assistant` 폴더에서 아래 명령을 실행하세요. 시뮬레이션 자체는 인터넷이나 로컬 모델을 사용하지 않습니다.
 
 ```bash
 python3 -B ns3_runner.py
@@ -25,25 +25,12 @@ python3 -B ns3_runner.py | cmp - examples/ns3/result.json
 
 전체 패킷 전달률은 100%, 평균 지연은 9.353067 ms입니다. 링크 두 개에서 각각 4 ms가 추가돼 장애 구간 지연이 8 ms 늘어났습니다. 송신은 경로 변경 50 ms 뒤에 재개되므로 실제 라우팅 프로토콜의 수렴 시간이나 손실률을 추정할 수 없습니다. 경로별 전송 수와 수신 수가 예상과 다르면 성공 결과를 내지 않습니다. The ONE에서 집계한 메시지 단위 지연(초)과 이 결과의 패킷 단위 지연(ms)은 구분해 해석하세요.
 
-## 실행 환경과 재컴파일
+## 자동 설치 방식
 
-Ubuntu Jammy amd64의 ns-3 3.35 및 런타임 파일을 WSL 사용자 전용 `~/.local/share/research-assistant/ns3/`에 풀었습니다. 패키지 관리자의 설치 상태와 시스템 라이브러리는 변경하지 않았습니다. 이 폴더의 `packages/`에는 APT에 등록된 SHA-256과 대조한 libns3-3v5, libns3-dev, libgsl27, libgslcblas0, libopenmpi3, libopenmpi-dev, libhwloc15, libevent-pthreads-2.1-7 패키지가 있습니다. 실행용 라이브러리 경로는 이 시뮬레이터 프로세스에만 지정합니다. 추가 개발용 모듈 전체가 구성된 환경은 아닙니다.
+[시뮬레이터 설치기](../deploy/simulators.py)는 x86_64 WSL에서 Ubuntu 22.04의 ns-3 3.35 패키지와 이 예제에 필요한 런타임을 내려받습니다. Ubuntu APT의 SHA-256 메타데이터로 고정한 6개 패키지를 검사한 뒤 사용자 전용 폴더 `~/.local/share/research-assistant/ns3/`에 필요한 파일을 풉니다. 시스템 라이브러리나 패키지 관리자 설정은 바꾸지 않습니다.
 
-`ns3_runner.py`는 소스와 실행 파일의 해시를 검사합니다. 대시보드에서 지정 코드를 입력하거나 다른 실행 파일을 선택할 수 없습니다. 다른 알고리즘을 개발할 때는 별도 작업 폴더에서 복사본으로 실험하세요. 이 예제의 컴파일 방법은 다음과 같습니다. 아래 명령은 별도의 임시 작업 디렉터리에만 새 실행 파일을 만듭니다.
+- 첫 설치에서는 고정된 C++ 소스의 해시를 확인하고 g++로 빌드합니다. Codex Linux 샌드박스에서 3개 구간을 모두 검증한 경우에만 설치 폴더를 채웁니다.
+- 실행 파일이 기준 빌드와 동일하면 다시 사용합니다. 컴파일러에 따라 결과 바이너리가 다르면 매번 검증한 소스에서 새 임시 실행 파일을 만들어 검사 후 폐기합니다.
+- 기존 실행 파일이 손상되거나 변경되면 자동 실행과 덮어쓰기를 중단합니다. 임의의 실행 파일을 지정하는 기능은 없습니다.
 
-```bash
-set -eu
-base="$HOME/.local/share/research-assistant/ns3"
-lib="$base/root/usr/lib/x86_64-linux-gnu"
-work="$(mktemp -d)"
-cp examples/ns3/failover.cc "$work/"
-(
-    cd "$work"
-    g++ -std=c++17 -O1 -I"$base/root/usr/include/ns3.35" -I"$lib/openmpi/include" \
-        failover.cc -L"$lib" -Wl,-rpath-link,"$lib" -lns3.35-point-to-point \
-        -lns3.35-internet -lns3.35-network -lns3.35-core -o failover
-    sha256sum failover
-)
-```
-
-컴파일러 버전이 다르면 바이너리 해시가 바뀔 수 있습니다. 예제 자체의 동작 검증에는 첫 번째 명령 블록을 사용하세요.
+설치만 다시 확인하려면 저장소 루트에서 `python3 -B deploy/simulators.py`를 실행하세요. 기존 폴더에 사용자가 수정한 내용이 있다면 백업 후 별도 경로로 옮긴 다음 다시 시도하세요. 이 예제는 선택한 모듈만 사용합니다. 전체 ns-3 개발 환경을 설정하거나 임의의 라우팅 코드를 실행하지 않습니다.

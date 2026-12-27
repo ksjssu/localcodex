@@ -2,6 +2,10 @@
 
 [실행 환경](README.md)을 준비한 뒤 폴더의 **Signal Lab.cmd**를 두 번 클릭하면 WSL 서비스가 시작되고 [대시보드](http://127.0.0.1:8765/)가 열립니다. 이 PC에서 이미 실행 중이면 링크를 바로 열어도 됩니다. 휴대폰이나 다른 PC에 공개하지 않습니다.
 
+WSL Ubuntu에서 압축을 푼 폴더나 복제한 저장소를 열고 `bash start.sh`를 실행하세요. 처음에는 자동으로 설치한 뒤 대시보드를 엽니다. [처음 실행 안내](README.md)
+
+터미널에서 코딩부터 시작하려면 `bash start.sh --cli`를 실행하세요. 시작 후 `/model`에서 로컬 Qwen을 선택할 수 있습니다. [대시보드 열기](http://127.0.0.1:8765/)
+
 ## 먼저 해 볼 일
 
 1. **연구 개요 → 실험 결과 해석**을 누르면 The ONE의 실제 보고서를 첨부한 뒤 로컬 Qwen에 질문합니다. 수치와 단위는 라우팅 실험 표와 대조하세요.
@@ -33,9 +37,10 @@ WSL 터미널에서 수정하려는 프로젝트 폴더로 이동한 후 아래 
 ### WSL 서비스 관리
 
 ```bash
-systemctl --user status signal-lab research-ollama
-systemctl --user stop signal-lab research-ollama
-~/.local/bin/signal-lab
+bash start.sh --stop
+bash start.sh
 ```
+
+직접 시작한 서비스만 종료합니다. 기존에 별도 설치한 systemd 서비스가 있었다면 해당 서비스는 그대로 유지됩니다.
 
 [CLI 기능 설명](research_assistant/README.md) · [실험 결과 평가 형식](research_assistant/METRICS.md) · [The ONE 기본 보고서](research_assistant/examples/one/RESULT.md)

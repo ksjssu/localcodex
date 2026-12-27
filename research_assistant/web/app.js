@@ -372,7 +372,7 @@ function news(){
  <div class="stack">
  <div class="split wrap"><div class="tabbar">${[-1,0,1,2,3,4,5].filter(i=>categories[i]).map(i=>`<button data-cat="${i}" class="${i===S.filter?'selected':''}">${categories[i]}</button>`).join('')}</div>
  <label class="check"><input id="translate" type="checkbox">수집 시 영어 제목 번역</label></div>
- <div class="panel-note">매일 오전 8시 · 이 PC가 켜져 있고 Windows에 로그인한 경우 수집합니다. 논문 추천 수와 주제별 편수는 서로 다른 지표입니다. 커뮤니티 발언은 원문을 확인한 후 인용하세요.</div>
+ <div class="panel-note">Windows 예약을 등록한 경우 PC가 켜져 있고 로그인한 상태에서 수집합니다. 논문 추천 수와 주제별 편수는 서로 다른 지표입니다. 커뮤니티 발언은 원문을 확인한 후 인용하세요.</div>
  <div class="two" id="stories"></div></div>`;
  function stories(){
   const list=brief.sections.flatMap((section,i)=>section.items.map(item=>({...item,i}))).filter(s=>S.filter<0||s.i===S.filter);

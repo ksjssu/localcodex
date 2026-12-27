@@ -14,7 +14,7 @@
 
 ## 이 PC에서 실행
 
-WSL의 이 폴더에서 다음 명령으로 실행합니다. 기존 Python 3.10, Beautiful Soup, lxml을 사용합니다. 공용 피드와 게시물을 읽으려면 인터넷이 필요합니다. 생성물은 `daily/YYYY-MM-DD.md`에 저장됩니다. 같은 날 성공적으로 재실행하면 자동 목록이 갱신되므로 개인 메모는 별도 파일에 두세요.
+저장소 루트에서 `bash start.sh --brief`를 실행하면 Python 환경을 준비하고 브리핑을 수집합니다. 수동 실행은 가상 환경을 활성화하고 이 폴더에서 아래 명령을 사용하세요. 기존 Python 3.10, Beautiful Soup, lxml을 사용합니다. 공용 피드와 게시물을 읽으려면 인터넷이 필요합니다. 생성물은 `daily/YYYY-MM-DD.md`에 저장됩니다. 같은 날 성공적으로 재실행하면 자동 목록이 갱신되므로 개인 메모는 별도 파일에 두세요.
 
 ```bash
 python3 -B digest.py
@@ -25,7 +25,7 @@ python3 -B -m unittest -v
 
 ## Windows 예약 관리
 
-Windows 명령 프롬프트에서 이 폴더로 이동한 뒤 사용할 수 있습니다. `preview`는 작업 정의만 확인합니다. `install`은 현재 Windows 계정의 작업 스케줄러에 매일 실행할 작업 한 건을 등록합니다. 시각은 Windows 현지 시간이며 이 PC는 한국 시간입니다. 아래 08시는 예시입니다.
+Windows 기본 WSL 배포판에서 먼저 `bash start.sh`를 실행합니다. Windows 명령 프롬프트에서 이 폴더로 이동한 뒤 아래 명령으로 예약을 관리합니다. `preview`는 작업 정의만 확인합니다. `install`은 현재 Windows 계정의 작업 스케줄러에 매일 실행할 작업 한 건을 등록합니다. 시각은 Windows 현지 시간이며 이 PC는 한국 시간입니다. 아래 08시는 예시입니다.
 
 ```bat
 schedule.cmd preview 08:00
