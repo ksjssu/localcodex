@@ -336,6 +336,13 @@ function lab(){
 
 function office(){
  $('#content').innerHTML=panelHead('문서 도구','실험 결과를 내려받거나 기존 파일의 구조와 필수 문구를 확인하세요.',resultPicker())+`
+ <form id="name-form" class="card stack">
+ <h2>이름 넣기</h2>
+ <div class="two"><label>기존 PPTX 또는 HWP 파일<input id="name-file" type="file" required accept=".pptx,.hwp"></label>
+ <label>표시할 이름<input id="name-text" required maxlength="60" placeholder="이름을 입력하세요"></label></div>
+ <p class="hint">PPTX는 표지에 이름을 추가합니다. HWP는 ‘이름’ 열 바로 아래에 빈칸 하나가 있는 일부 한글 5 양식만 지원합니다. 원본은 변경하지 않습니다.</p>
+ <div class="actions">${button('이름을 넣은 사본 다운로드','name-download','save')}<span id="name-status" class="hint" role="status"></span></div>
+ </form><div class="gap"></div>
  <div class="two"><section class="card stack"><h2>실험 보고서 내보내기</h2>
  <div class="panel-note">${esc(S.report.title)} · 입력 ${S.report.data.row_count}행</div>
  ${[['docx','Word','조건별 표와 분석 요약','docs','blue'],['xlsx','Excel','수치 비교표와 편집 가능한 차트','graph',''],['pptx','PowerPoint','발표용 실험 비교 슬라이드','lab','sand'],['md','Markdown','텍스트로 읽는 비교 결과','news','indigo']].map(([fmt,n,d,i,c])=>`<button class="list-btn" data-format="${fmt}">${sp(i,c)}<span class="grow">${n}<br><span class="meta">${d}</span></span>${icon('save')}</button>`).join('')}
@@ -348,6 +355,25 @@ function office(){
  <div class="panel-note" id="inspection" hidden></div>
  <p class="meta">이 PC에서만 검사하며 원본 파일은 변경하지 않습니다.</p></section></div>`;
  bindPicker();
+ $('#name-form').onsubmit=e=>{
+  e.preventDefault();
+  const file=$('#name-file').files[0], type=file.name.split('.').pop().toLowerCase();
+  const name=$('#name-text').value.trim(),status=$('#name-status');
+  status.textContent='';
+  busy($('#name-download'),'파일 확인 중…',async()=>{
+   try{
+    if(!['pptx','hwp'].includes(type)||!name)throw Error('파일 형식과 이름을 확인하세요.');
+    if(file.size>(type==='hwp'?8:16)*1024*1024)throw Error('PPTX는 16MB, HWP는 8MB까지 지원합니다.');
+    const r=await request('name-copy',{type,name,file:await bytesFor(file)});
+    if(!r.ok)throw Error((await r.json()).error);
+    const el=document.createElement('a');el.href=URL.createObjectURL(await r.blob());
+    el.download=file.name.slice(0,-type.length-1)+'_'+name+'.'+type;
+    document.body.append(el);el.click();el.remove();
+    setTimeout(()=>URL.revokeObjectURL(el.href),60000);
+    status.textContent=type==='hwp'?'한글에서 사본을 열어 이름 칸을 확인하세요. 미리보기는 이전 내용일 수 있습니다.':'표지를 검증하고 사본을 만들었습니다.';
+   }catch(err){status.textContent=err.message}
+  });
+ };
  $('#office-form').onsubmit=e=>{
   e.preventDefault();const file=$('#doc-file').files[0],box=$('#inspection');
   box.hidden=true;
@@ -495,8 +521,10 @@ function drawMessages(){
   box.innerHTML=`<div class="chat-empty"><img src="mark.svg" alt=""><h2>연구를 어디서부터 시작할까요?</h2><p class="hint">실험 결과나 브리핑을 선택하면 해당 자료를 함께 읽고 답변합니다.</p><div class="actions">${['실험 해석','브리핑 요약','연구 아이디어'].map((text,i)=>`<button class="outline" data-prompt="${Object.keys(prompts)[i]}">${text}</button>`).join('')}</div></div>`;bindPrompts();return;
  }
  box.innerHTML=S.conversation.map((m,i)=>`<div class="chat-row ${m.role==='user'?'user':'assistant'}">${m.role==='user'?'':sp('spark')}<div class="bubble">
- ${m.role==='user'?'':`<div class="meta">Qwen3.5 · 4B <button class="plain" data-copy="${i}" aria-label="답변 복사">${icon('copy',true)}</button></div>`}
+ ${m.role==='user'?'':`<div class="meta">${m.articles?'뉴스 피드':m.edit?'문서 도구':'Qwen3.5 · 4B'} <button class="plain" data-copy="${i}" aria-label="답변 복사">${icon('copy',true)}</button></div>`}
  <div class="chat-text">${m.role==='assistant'&&m.content?formatAnswer(m.content):esc(m.content||'답변을 준비하고 있습니다…')}</div>
+ ${m.articles?.length?`<div class="actions">${m.articles.map((url,index)=>`<a class="link" href="${safeLink(url)}" target="_blank" rel="noopener noreferrer">${index+1}번 원문 ${icon('open',true)}</a>`).join('')}</div>`:''}
+ ${m.edit?'<a class="link" href="#docs">문서 도구에서 이름 넣기 →</a>':''}
  ${m.sources?.length?'<div class="meta refs">검색된 문헌 · '+m.sources.map(q=>esc(q.name)+' '+q.page+'쪽').join(' · ')+'</div>':''}</div></div>`).join('');
  $$('[data-copy]').forEach(b=>b.onclick=async()=>{await navigator.clipboard.writeText(S.conversation[+b.dataset.copy].content);notice('답변을 복사했습니다.')});
 }
@@ -518,7 +546,7 @@ function chat(){
  form.onsubmit=e=>{e.preventDefault();if(!S.ctrl)sendChat(area.value.trim())};
  if(S.pending){
   const text=S.pending;delete S.pending;area.value=text;
-  if(S.state==='ready')sendChat(text);else notice('모델이 준비되면 전송 버튼을 눌러 주세요.');
+  if(S.state==='ready'||/뉴스|소식|news|\.pptx|\.hwp/i.test(text))sendChat(text);else notice('모델이 준비되면 전송 버튼을 눌러 주세요.');
  }
 }
 async function sendChat(text){
@@ -544,6 +572,8 @@ async function sendChat(text){
     if(!line)continue;
     const obj=JSON.parse(line);if(obj.error)throw Error('모델이 응답을 완료하지 못했습니다.');
     answer.content+=obj.text||'';if(obj.sources)answer.sources=obj.sources;if(obj.done)done=true;
+    if(obj.articles)answer.articles=obj.articles;
+    if(obj.edit)answer.edit=true;
    }
    const last=$('#messages .chat-row:last-child .chat-text');
    if(last&&answer.content){

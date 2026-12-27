@@ -52,7 +52,7 @@ command -v curl >/dev/null || packages+=(curl)
 command -v flock >/dev/null || packages+=(util-linux)
 if [[ $mode != cli && ! -r /usr/share/zoneinfo/Asia/Seoul ]]; then packages+=(tzdata); fi
 if [[ ! -x $sys ]]; then packages+=(python3); fi
-if [[ $mode != cli ]] && ! "$sys" -I -c 'import venv, ensurepip' 2>/dev/null; then
+if ! "$sys" -I -c 'import venv, ensurepip' 2>/dev/null; then
     packages+=(python3-venv)
 fi
 if [[ $mode == full || $mode == cli ]]; then
@@ -90,24 +90,21 @@ mkdir -p "$prefix" "$HOME/.local/bin"
 exec 9>"$prefix/setup.lock"
 flock -n 9 || fail '설치가 이미 진행 중입니다. 완료된 후 다시 실행하세요.'
 trap 'printf "\n준비가 중단됐습니다. 위 메시지를 확인하고 같은 명령을 다시 실행하세요.\n" >&2' ERR
-python="$sys"
-if [[ $mode != cli ]]; then
-    fingerprint=$("$sys" -I -c 'import hashlib, sys; print("py%d%d-" % sys.version_info[:2]+hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()[:12])' "$root/requirements.txt")
-    venv="$prefix/venvs/$fingerprint"
-    python="$venv/bin/python"
-    if [[ ! -x $python || ! -f $venv/.ready ]] || ! "$python" -I -c 'import bs4, lxml, fitz, docx, pptx, xlsxwriter' 2>/dev/null; then
-        printf '연구 도구용 Python 환경 설치 중…\n'
-        "$sys" -I -m venv "$venv"
-        "$python" -I -m pip install --disable-pip-version-check -r "$root/requirements.txt"
-        "$python" -I -m pip check
-        "$python" -I -c 'import bs4, lxml, fitz, docx, pptx, xlsxwriter'
-        touch "$venv/.ready"
-    fi
-    if [[ ! -e "$prefix/venv" || $(readlink "$prefix/venv" || true) == venvs/py* ]]; then
-        ln -sfn "venvs/$fingerprint" "$prefix/venv"
-    fi
-    printf 'Python 환경 준비 완료\n'
+fingerprint=$("$sys" -I -c 'import hashlib, sys; print("py%d%d-" % sys.version_info[:2]+hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()[:12])' "$root/requirements.txt")
+venv="$prefix/venvs/$fingerprint"
+python="$venv/bin/python"
+if [[ ! -x $python || ! -f $venv/.ready ]] || ! "$python" -I -c 'import bs4, lxml, fitz, docx, pptx, xlsxwriter' 2>/dev/null; then
+    printf '연구 도구용 Python 환경 설치 중…\n'
+    "$sys" -I -m venv "$venv"
+    "$python" -I -m pip install --disable-pip-version-check -r "$root/requirements.txt"
+    "$python" -I -m pip check
+    "$python" -I -c 'import bs4, lxml, fitz, docx, pptx, xlsxwriter'
+    touch "$venv/.ready"
 fi
+if [[ ! -e "$prefix/venv" || $(readlink "$prefix/venv" || true) == venvs/py* ]]; then
+    ln -sfn "venvs/$fingerprint" "$prefix/venv"
+fi
+printf 'Python 환경 준비 완료\n'
 if [[ $mode == brief ]]; then
     exec 9>&-
     exec "$python" -B "$root/AI-통신-브리핑/digest.py"
@@ -118,7 +115,7 @@ if [[ $mode == full || $mode == cli ]]; then
     "$sys" -I "$root/research_assistant/local_catalog.py" --prepare-default
     # A ZIP extracted on Windows may lose executable bits or live on a noexec volume.
     install -d -m 700 "$prefix/cli"
-    install -m 600 "$root/research_assistant/local_catalog.py" "$prefix/cli/"
+    install -m 600 "$root/research_assistant/"{local_catalog,cli_tools,live_news,cover,hangul,office}.py "$prefix/cli/"
     install -m 700 "$root/research_assistant/codex-local" "$prefix/cli/"
     link="$HOME/.local/bin/codex-local"
     if [[ ! -e $link && ! -L $link ]]; then

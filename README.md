@@ -26,6 +26,10 @@ bash start.sh --cli
 git clone https://github.com/ksjssu/localcodex.git && cd localcodex && bash start.sh
 ```
 
+### 대화에서 최신 뉴스와 문서 작업 요청하기
+
+새 세션에서 “최신 AI 뉴스 좀”을 입력하면 언론사 피드를 조회합니다. 문서에 본인 이름을 넣으려면 WSL에서 `codex-local set-name 홍길동`으로 자신의 이름을 먼저 등록하세요. 대시보드의 **문서 도구 → 이름 넣기**에서도 PPTX 표지와 일부 HWP 양식을 편집할 수 있습니다. [직접 실행 명령과 HWP 지원 범위](research_assistant/CODEX_LOCAL.md)를 참고하세요.
+
 ### 첫 실행 안내
 
 - WSL2의 **Ubuntu x86_64**가 대상입니다. Ubuntu 22.04와 Python 3.10에서 검증했습니다. Windows 탐색기에서 폴더를 열었다면 주소 표시줄에 `wsl`을 입력해 해당 위치에서 WSL을 열 수 있습니다. Windows 기본 WSL 배포판이 Ubuntu라면 `Signal Lab.cmd`로도 시작할 수 있습니다.

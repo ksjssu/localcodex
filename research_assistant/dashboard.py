@@ -1,16 +1,21 @@
 """Loopback-only research dashboard. Does not accept scripts, shell commands or filesystem paths."""
 import base64
 import json
+import re
 import secrets
 import subprocess
 import threading
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import actions
 import assistant
+import cover
+import hangul
 import labdata
+import live_news
 import memory
 import metrics
 import ns3_runner
@@ -126,6 +131,32 @@ def dispatch(action, data):
     raise ValueError("지원하지 않는 작업입니다.")
 
 
+def simple_news(text):
+    """Recognize short headline requests, not arbitrary web searches or news about a named subject."""
+    return bool(re.fullmatch(
+        r"(?:(?:오늘의?|최근|최신|지금|주요|ai|인공지능|통신|[56]g|telecom|관련|분야|latest|today'?s?)\s*)*"
+        r"(?:뉴스|소식|news)(?:\s*(?:좀|알려(?:줘|주세요)|보여(?:줘|주세요)|정리해(?:줘|주세요)|요약해줘|[?.!]))*",
+        text.strip(), re.IGNORECASE))
+
+
+def named_copy(body):
+    fmt, name = body["type"], body["name"]
+    if fmt not in ("pptx", "hwp") or not isinstance(name, str) or not name.strip():
+        raise ValueError("PPTX 또는 HWP 파일을 선택하고 이름을 입력하세요.")
+    raw = base64.b64decode(body["file"], validate=True)
+    if len(raw) > 16 * 1024 * 1024:
+        raise ValueError("16MB 이하의 파일을 선택하세요.")
+    with TemporaryDirectory() as directory:
+        source = Path(directory) / f"source.{fmt}"
+        output = Path(directory) / f"copy.{fmt}"
+        source.write_bytes(raw)
+        if fmt == "pptx":
+            cover.add_presenter(source, name.strip(), output)
+        else:
+            hangul.fill_name(source, name.strip(), output)
+        return fmt, output.read_bytes()
+
+
 class Dashboard(BaseHTTPRequestHandler):
     server_version = "SignalLab"
     sys_version = ""
@@ -182,7 +213,7 @@ class Dashboard(BaseHTTPRequestHandler):
             return self.respond({"error": "다른 작업이 진행 중입니다. 완료 후 다시 실행하세요."}, 409)
         try:
             length = int(self.headers.get("Content-Length", "-1"))
-            limit = 24_000_000 if action in ("office", "papers") else 2_000_000
+            limit = 24_000_000 if action in ("office", "papers", "name-copy") else 2_000_000
             if self.headers.get_content_type() != "application/json" or not 0 < length <= limit:
                 return self.respond({"error": "요청 크기 또는 형식을 확인하세요."}, 400)
             body = json.loads(self.rfile.read(length))
@@ -190,6 +221,12 @@ class Dashboard(BaseHTTPRequestHandler):
                 raise TypeError("요청 형식을 확인하세요.")
             if action == "chat":
                 return self.chat(body)
+            if action == "name-copy":
+                fmt, raw = named_copy(body)
+                mime = MIME["pptx"] if fmt == "pptx" else "application/octet-stream"
+                self.headers_for(mime, len(raw), filename=f"SignalLab-copy.{fmt}")
+                self.wfile.write(raw)
+                return
             if action == "export":
                 result = labdata.results(labdata.project_name(body), body["id"])
                 fmt = body["format"]
@@ -213,6 +250,15 @@ class Dashboard(BaseHTTPRequestHandler):
     def chat(self, body):
         sources = []
         context = chat_context(body, sources)
+        text = context[-1]["content"].strip()
+        if not body.get("brief") and not body.get("papers") and simple_news(text):
+            topic = "telecom" if re.search("통신|telecom|[56]g", text, re.IGNORECASE) else "ai"
+            feed = live_news.latest_news(topic)
+            return self.direct({"text": live_news.display(feed, links=False),
+                                "articles": [r["url"] for r in feed["items"]]})
+        if re.search(r"\.(?:pptx|hwp)\b", text, re.IGNORECASE) and re.search("이름|성명|발표자", text):
+            return self.direct({"text": "문서 도구에서 파일을 선택하고 이름을 입력하면 편집한 사본을 내려받습니다. "
+                                 "브라우저에서는 입력한 PC 경로를 직접 열 수 없습니다.", "edit": True})
         if model_status()["state"] != "ready":
             raise RuntimeError("로컬 모델이 준비되지 않았습니다. Ollama의 실행 상태를 확인하세요.")
         client = HTTPConnection("127.0.0.1", 11434, timeout=180)
@@ -242,6 +288,11 @@ class Dashboard(BaseHTTPRequestHandler):
                 self.wfile.write(b'{"error":true}\n')
         finally:
             client.close()
+
+    def direct(self, answer):
+        payload = (json.dumps({**answer, "done": True}, ensure_ascii=False) + "\n").encode()
+        self.headers_for("application/x-ndjson; charset=utf-8", len(payload))
+        self.wfile.write(payload)
 
 
 if __name__ == "__main__":
